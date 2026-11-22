@@ -117,18 +117,18 @@ async function main() {
   setTimeout(() => {
     console.error("whitekey自動入力: 制限時間を超えたため強制終了します");
     process.exit(2);
-  }, (Number(arg("timeout")) || 25) * 60 * 1000).unref();
+  }, (Number(arg("timeout")) || 15) * 60 * 1000).unref();
   const sheetId = process.env.SHEET_ID;
   const configCommit = (await getConfigValue(sheetId, "whitekeyCommit")).toLowerCase() === "true";
   const commit = process.argv.includes("--commit") || process.env.WHITEKEY_COMMIT === "true" || configCommit;
   const now = arg("now") ? new Date(arg("now")) : new Date();
   const forcedEvent = arg("event");
-  const limit = Number(arg("limit")) || 100; // 1回に入れる最大件数(想定外の大量入力を防ぐ上限)
+  const limit = Number(arg("limit")) || 60; // 1回に入れる最大件数(想定外の大量入力を防ぐ上限)
   // --no-refresh: 対象イベントの予約を取り直さず、RawData(定期取得の最新)で入力する(まとめて入力する時に、取り直しの待ちを省く)
   // 保留(既定で有効。--no-hold で無効): すでに同じ姓、または姓名のカナがほぼ同じ(違い2文字以内・同性)の受付(完了)が
   //   同じパーティーにある予約は、入力せず保留して一覧に出す(読みの違いによる二重入力を避ける。
   //   姓名の完全一致での重複判定は、常に行う)。保留は data/whitekey-held.json に書き出す。
-  // --timeout=分: この実行の上限時間(既定25分)
+  // --timeout=分: この実行の上限時間(既定15分)
   const noRefresh = process.argv.includes("--no-refresh");
   const holdSameSei = !process.argv.includes("--no-hold"); // 既定で有効(2026-11-16)。--no-hold で無効にできる
   const held = [];
