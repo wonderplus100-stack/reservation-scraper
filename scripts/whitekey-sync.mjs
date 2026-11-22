@@ -123,7 +123,7 @@ async function main() {
   const commit = process.argv.includes("--commit") || process.env.WHITEKEY_COMMIT === "true" || configCommit;
   const now = arg("now") ? new Date(arg("now")) : new Date();
   const forcedEvent = arg("event");
-  const limit = Number(arg("limit")) || 40; // 1回に入れる最大件数(想定外の大量入力を防ぐ上限)
+  const limit = Number(arg("limit")) || 60; // 1回に入れる最大件数(想定外の大量入力を防ぐ上限)
   // --no-refresh: 対象イベントの予約を取り直さず、RawData(定期取得の最新)で入力する(まとめて入力する時に、取り直しの待ちを省く)
   // 保留(既定で有効。--no-hold で無効): すでに同じ姓、または姓名のカナがほぼ同じ(違い2文字以内・同性)の受付(完了)が
   //   同じパーティーにある予約は、入力せず保留して一覧に出す(読みの違いによる二重入力を避ける。
@@ -253,8 +253,10 @@ async function main() {
     };
     const ledgerRows = [];
     let stopped = "";
+    let limitHit = false;
     for (const entry of entries) {
-      if (entered >= limit || stopped) break;
+      if (entered >= limit) { limitHit = true; break; } // 残りは、次の5分おきの実行で続ける(枠を閉じない)
+      if (stopped) break;
       const date = entryDate(entry);
       const { party, state } = matchParty(entry, await loadParties(date));
       if (!party) {
@@ -362,7 +364,9 @@ async function main() {
     } catch (err) {
       console.warn("未入力一覧の更新に失敗しました:", err.message);
     }
-    if (!stopped) markDone();
+    // 上限件数で止まった時は、枠を閉じない(次の5分おきの実行で、残りを入れる)。
+    if (!stopped && !limitHit) markDone();
+    if (limitHit) console.log(`1回の上限(${limit}件)に達したため、残りは次の実行で入力します。`);
     const ok = !stopped;
     const heldNote = held.length ? `保留(同じ人の可能性・要確認)${held.length}件: ` + held.slice(0, 6).map((h) => `${h.date} ${h.venue}${h.time} ${h.name}`).join(" / ") + (held.length > 6 ? " ほか" : "") : "";
     await reportStatus(sheetId, { ok, rowCount: entered, message: stopped || [`実行PC ${os.hostname()}${commit ? " / 登録あり" : " / 予定表示のみ"}`, ...notes, heldNote, cancelNote].filter(Boolean).join(" / ") });
