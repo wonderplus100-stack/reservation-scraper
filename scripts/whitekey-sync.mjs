@@ -19,7 +19,7 @@ import { fetchEventPostIds } from "../lib/eventPrices.mjs";
 import { executeCancels, findCancelCandidates } from "../lib/whitekeyCancelSync.mjs";
 import { buildEntries, isUpcoming } from "../lib/whitekeyPlan.mjs";
 import { annotateParties, findDuplicate, matchParty, normKana } from "../lib/whitekeyMatch.mjs";
-import { openPartyList, openWhitekey, readParties, readRegistrants, showDate } from "../lib/whitekeyClient.mjs";
+import { ensureSession, openPartyList, openWhitekey, readParties, readRegistrants, showDate } from "../lib/whitekeyClient.mjs";
 import { fillRegistration, leaveWithoutRegistering, openRegistration, readBackRegistration, returnToList, submitRegistration } from "../lib/whitekeyEntry.mjs";
 import { collectForEvents } from "../scrapers/wpBookings.mjs";
 import { collectForPlatformEventIds } from "../scrapers/kokuchpro.mjs";
@@ -299,11 +299,26 @@ async function main() {
       }
       const before = party;
       try {
-        await showList(date);
-        await openRegistration(wk.page, party.partycode);
-        await fillRegistration(wk.page, entry);
-        const back = await readBackRegistration(wk.page, entry.people.length);
-        if (!back.registerEnabled || back.people[0].sei !== entry.people[0].sei) throw new Error("入力内容を画面で確認できませんでした");
+        // 登録ボタンを押す前の準備(受付画面を開く・入力・確認)は、失敗しても何も登録されていないので、1回だけやり直す
+        // (別の実行のログインで外れた・画面の切り替えが遅い時に、途中で止まっていた 2026-11-22)。
+        let back;
+        for (let attempt = 1; ; attempt += 1) {
+          try {
+            await showList(date);
+            await openRegistration(wk.page, party.partycode);
+            await fillRegistration(wk.page, entry);
+            back = await readBackRegistration(wk.page, entry.people.length);
+            if (!back.registerEnabled || back.people[0].sei !== entry.people[0].sei) throw new Error("入力内容を画面で確認できませんでした");
+            break;
+          } catch (prepErr) {
+            if (attempt >= 2) throw prepErr;
+            console.warn(`  ! 受付画面の準備に失敗したため、やり直します: ${String(prepErr.message).split("\n")[0]} (${entry.originalName})`);
+            try { await leaveWithoutRegistering(wk.page); } catch {}
+            await ensureSession(wk.page).catch(() => {});
+            await wk.page.waitForTimeout(3000);
+            shownDate = null;
+          }
+        }
         const result = await submitRegistration(wk.page, { commit });
         console.log(`  - 登録しました: ${summary} / 確認ダイアログ: ${result.dialogs.join(" | ")}`);
         // 登録ボタンを押した時点で台帳に記録する(このあとの確認が失敗しても、同じ予約を二重に入れないため)。
