@@ -166,6 +166,7 @@ function buildDashboardData_() {
       group.uniqueNames.set(normalizedName, {
         name, katakana, referrer: referrerName, source: sourceKey, sources: [sourceKey],
         bookingKeys: [String(row.bookingKey || "")], ticketCount: Math.max(Number(row.quantity) || 1, 1),
+        orderNo: bookingOrderNo_(row),
         ...personInfo_(group, row)
       });
     } else if (existing) {
@@ -337,7 +338,7 @@ function buildDashboardData_() {
       uniqueCount: headcount_(group),
       names: Array.from(group.uniqueNames.values())
         .map(({ bookingKeys, ticketCount, ...rest }) => ({ ...rest, dupApplications: bookingKeys.length, dupTickets: ticketCount, companions: ticketCount - bookingKeys.length }))
-        .sort((a, b) => a.name.localeCompare(b.name, "ja")),
+        .sort(guestOrder_),
       latestObtainedAt: group.latestObtainedAt
     };
   });
@@ -530,6 +531,35 @@ function guessFemaleFromName_(name) {
 // 1人分の金額・性別。媒体の情報があればそれを使い、無ければ推定する(推定は guess のフラグで見分けられる)。
 //  性別: 媒体に無ければ、名前から女性らしいかを推定(男性とは推定しない)。
 //  金額: 媒体に無ければ、公式イベントページの参加費(性別が分からなければ男性の参加費)。
+// お客様リストの並び順(ユーザー指定 2026-11-23):
+//  - こくちーずは、申込番号の順(上から入力された順)。アカウントごとにまとめる(Whitekey → Enjoy Japan → その他)
+//  - そのほか(公式サイト・Peatix・Googleフォーム・イベマド等)は、取得元ごとにまとめて表示(同じ取得元の中は、取得した順)
+function sourceRank_(source) {
+  const text = String(source || "");
+  const platform = text.split("/")[0];
+  if (platform === "kokuchpro") return /whitekey/i.test(text) ? 0 : /enjoy/i.test(text) ? 1 : 2;
+  const order = ["wpBookings", "peatix", "googleForms", "evemado", "tunagate"];
+  const i = order.indexOf(platform);
+  return 3 + (i < 0 ? order.length : i);
+}
+
+// こくちーずの申込番号(bookingKey の末尾「E001f」など。16進数)を数値にする。それ以外は null。
+function bookingOrderNo_(row) {
+  if (String(row.platform || "") !== "kokuchpro") return null;
+  const tail = String(row.bookingKey || "").split("|").pop();
+  const m = tail.match(/^[A-Za-z]([0-9a-fA-F]+)$/);
+  return m ? parseInt(m[1], 16) : null;
+}
+
+function guestOrder_(a, b) {
+  const ra = sourceRank_(a.source);
+  const rb = sourceRank_(b.source);
+  if (ra !== rb) return ra - rb;
+  // 同じ取得元の中: 申込番号があれば番号順(こくちーず)。無ければ、取得した順のまま(並べ替えない)
+  if (typeof a.orderNo === "number" && typeof b.orderNo === "number") return a.orderNo - b.orderNo;
+  return 0;
+}
+
 function personInfo_(group, row) {
   let gender = judgeGender_(row);
   let genderGuess = false;
@@ -960,7 +990,7 @@ function doPost(e) {
 // 誰かが開いていれば、2回目以降はすぐ表示される。キャッシュは大きいので、小さく分割して保存する。
 // 入力・集計の対象にしない予約の状態(lib/whitekeyRules.mjs の INACTIVE_STATUS と同じ。変える時は両方そろえること)。
 const INACTIVE_STATUS_ = /キャンセル|払い戻し|払戻|返金|無効|取消|不参加/;
-const DASH_CACHE_PREFIX_ = "dashboard_v22"; // 画面データの形を変えたら数字を上げる(古いキャッシュを使わないため)
+const DASH_CACHE_PREFIX_ = "dashboard_v23"; // 画面データの形を変えたら数字を上げる(古いキャッシュを使わないため)
 const DASH_CACHE_SECONDS_ = 300;
 const DASH_CACHE_CHUNK_ = 30000; // 文字数。1キー100KB上限に、日本語(最大3バイト/文字)でも収まる大きさ
 
