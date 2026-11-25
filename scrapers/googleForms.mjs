@@ -37,7 +37,9 @@ function accountsFromEnv() {
         .split(",").map((s) => s.trim()).filter(Boolean),
       // 担当者/紹介者列は、フォームによって列見出しの文言も有無も異なるため
       // アカウントごとに環境変数で指定できるようにする(未設定なら集計しない)。
-      referrerPattern: process.env[`FORM_${index}_REFERRER_COLUMN_PATTERN`] || ""
+      // 未設定の時は「ご紹介者名」を既定にする(以前は未設定のため、フォーム1の「ご紹介者名(関東)」等が一度も取り込まれず、
+      // ダッシュボードに「紹介: 服部徹」が出なかった 2026-11-25)。その列が無いフォームは、空のまま。
+      referrerPattern: process.env[`FORM_${index}_REFERRER_COLUMN_PATTERN`] || "ご紹介者名"
     });
   }
   return accounts;
