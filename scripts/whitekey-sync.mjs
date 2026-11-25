@@ -7,6 +7,7 @@ import {
   RAW_DATA_SHEET,
   appendWhitekeyCancelled,
   appendWhitekeyLedger,
+  appendWhitekeyRunLog,
   getConfigValue,
   readPlatformEventMap,
   readSheetAsObjects,
@@ -16,7 +17,7 @@ import {
   updateSourceStatus
 } from "../lib/sheetsClient.mjs";
 import { fetchEventPostIds } from "../lib/eventPrices.mjs";
-import { executeCancels, findCancelCandidates } from "../lib/whitekeyCancelSync.mjs";
+import { executeCancels, findCancelCandidates, findUnledgeredCancelCandidates } from "../lib/whitekeyCancelSync.mjs";
 import { buildEntries, isUpcoming } from "../lib/whitekeyPlan.mjs";
 import { annotateParties, findDuplicate, matchParty, normKana } from "../lib/whitekeyMatch.mjs";
 import { ensureSession, openPartyList, openWhitekey, readParties, readRegistrants, showDate } from "../lib/whitekeyClient.mjs";
@@ -118,6 +119,7 @@ async function main() {
     console.error("whitekey自動入力: 制限時間を超えたため強制終了します");
     process.exit(2);
   }, (Number(arg("timeout")) || 15) * 60 * 1000).unref();
+  const startedAt = Date.now();
   const sheetId = process.env.SHEET_ID;
   const configCommit = (await getConfigValue(sheetId, "whitekeyCommit")).toLowerCase() === "true";
   const commit = process.argv.includes("--commit") || process.env.WHITEKEY_COMMIT === "true" || configCommit;
@@ -160,6 +162,8 @@ async function main() {
   }
 
   let wk = null;
+  let unenteredCount = 0;
+  let cancelDone = 0;
   let entered = 0;
   let duplicates = 0;
   const notes = [];
@@ -228,6 +232,7 @@ async function main() {
 
     // 2. 入れる内容を組み立てる(台帳にある予約は除く)
     const { entries } = await buildEntries({ raw: overlay, official, ledger, sources: SOURCES, eventFilter: (e) => dueIds.has(e.canonicalEventId) });
+    unenteredCount = entries.length;
     console.log(`未入力の予約: ${entries.length}件`);
 
     // 3. whitekeyにログインして、パーティーを探して入力する
@@ -355,7 +360,10 @@ async function main() {
     if (commit && !stopped) {
       try {
         const cancelled = await readWhitekeyCancelled(sheetId);
-        const { candidates } = findCancelCandidates({ raw: overlay, ledger, cancelledSet: new Set(Object.keys(cancelled)) });
+        const cancelledSet = new Set(Object.keys(cancelled));
+        const found = findCancelCandidates({ raw: overlay, ledger, cancelledSet });
+        // 台帳に無い予約(スタッフが手で入れた受付など)のキャンセルも反映する(姓名のカナが完全に一致する1件だけ)
+        const candidates = [...found.candidates, ...(await findUnledgeredCancelCandidates({ raw: overlay, official, ledger, cancelledSet }))];
         const doable = candidates.filter((c) => !c.manual);
         const manual = candidates.filter((c) => c.manual);
         if (doable.length > 0) {
@@ -364,6 +372,7 @@ async function main() {
           const rows = results.filter((r) => ["キャンセル", "既にキャンセル済み"].includes(r.result)).map((r) => ({ bookingKey: r.ledger.bookingKey, partycode: r.ledger.partycode, eventDate: r.ledger.eventDate, name: r.ledger.name, result: r.result, cancelledAt: new Date().toISOString() }));
           await appendWhitekeyCancelled(sheetId, rows);
           const did = results.filter((r) => r.result === "キャンセル").length;
+          cancelDone = did;
           if (did > 0) cancelNote = `キャンセル反映${did}件`;
           const failed = results.filter((r) => /失敗|確認できません|決まりません/.test(r.result));
           if (failed.length > 0) cancelNote += (cancelNote ? " / " : "") + `キャンセル反映の要確認${failed.length}件`;
@@ -393,10 +402,12 @@ async function main() {
       fs.writeFileSync(heldPath, JSON.stringify([...all, ...held], null, 1));
       console.log(`保留(要確認): ${held.length}件(data/whitekey-held.json)`);
     }
+    if (due.length > 0) await appendWhitekeyRunLog(sheetId, { at: new Date().toISOString(), slots: slots.join(" / "), events: due.length, unentered: unenteredCount, entered, duplicates, held: held.length, cancelled: cancelDone, result: stopped ? "停止" : limitHit ? "上限で中断(続きは次の実行)" : "完了", notes: [stopped, ...notes, held.length ? "保留: " + held.map((h) => h.name).join(" / ") : ""].filter(Boolean).join(" / "), seconds: Math.round((Date.now() - startedAt) / 1000) }).catch((e) => console.warn("実行記録の保存に失敗:", e.message));
     console.log(`完了: 登録${entered}件 / すでにあるため入力しない${duplicates}件${stopped ? " / 停止: " + stopped : ""}`);
     if (stopped) process.exitCode = 1;
   } catch (err) {
     console.error("whitekey自動入力でエラー:", err.message);
+    if (due.length > 0) await appendWhitekeyRunLog(sheetId, { at: new Date().toISOString(), slots: slots.join(" / "), events: due.length, unentered: unenteredCount, entered, result: "エラー", notes: err.message, seconds: Math.round((Date.now() - startedAt) / 1000) }).catch(() => {});
     await reportStatus(sheetId, { ok: false, rowCount: entered, message: err.message });
     process.exitCode = 1;
   } finally {

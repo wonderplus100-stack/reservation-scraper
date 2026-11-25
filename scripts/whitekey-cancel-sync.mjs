@@ -1,6 +1,6 @@
 import "dotenv/config";
 import { OFFICIAL_EVENTS_SHEET, RAW_DATA_SHEET, appendWhitekeyCancelled, readSheetAsObjects, readWhitekeyCancelled, readWhitekeyLedger } from "../lib/sheetsClient.mjs";
-import { executeCancels, findCancelCandidates } from "../lib/whitekeyCancelSync.mjs";
+import { executeCancels, findCancelCandidates, findUnledgeredCancelCandidates } from "../lib/whitekeyCancelSync.mjs";
 import { openPartyList, openWhitekey } from "../lib/whitekeyClient.mjs";
 
 // 予約側でキャンセルになった予約を、whitekeyでも「キャンセル」にする(自動入力した予約だけ)。条件は lib/whitekeyCancelSync.mjs を参照。
@@ -12,12 +12,14 @@ const limit = Number(arg("limit", 15));
 const daysBack = Number(arg("days", 5));
 const sheetId = process.env.SHEET_ID;
 
-const [raw, ledger, cancelled] = await Promise.all([readSheetAsObjects(sheetId, RAW_DATA_SHEET), readWhitekeyLedger(sheetId), readWhitekeyCancelled(sheetId)]);
+const [raw, ledger, cancelled, official] = await Promise.all([readSheetAsObjects(sheetId, RAW_DATA_SHEET), readWhitekeyLedger(sheetId), readWhitekeyCancelled(sheetId), readSheetAsObjects(sheetId, OFFICIAL_EVENTS_SHEET)]);
 const only = arg("only", "");
 const found = findCancelCandidates({ raw, ledger, cancelledSet: new Set(Object.keys(cancelled)), daysBack });
 const skipped = found.skipped;
-const candidates = only ? found.candidates.filter((c) => String(c.ledger.name).includes(only)) : found.candidates;
-console.log(`キャンセルの候補: ${candidates.length}件(うち手作業 ${candidates.filter((c) => c.manual).length}件)/ 申し直しがあるため除外 ${skipped.rebooked}件`);
+const unledgered = await findUnledgeredCancelCandidates({ raw, official, ledger, cancelledSet: new Set(Object.keys(cancelled)), daysBack });
+const allCandidates = [...found.candidates, ...unledgered];
+const candidates = only ? allCandidates.filter((c) => String(c.ledger.name).includes(only)) : allCandidates;
+console.log(`キャンセルの候補: ${candidates.length}件(台帳に無い予約 ${unledgered.length}件を含む。うち手作業 ${candidates.filter((c) => c.manual).length}件)/ 申し直しがあるため除外 ${skipped.rebooked}件`);
 if (candidates.length === 0) process.exit(0);
 const wk = await openWhitekey();
 let results = [];
