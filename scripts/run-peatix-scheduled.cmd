@@ -22,6 +22,6 @@ call npm install --no-audit --no-fund --silent >> logs\peatix-scheduled.log 2>&1
 rem kokuchpro: GitHub Actions (every 30 min) is the usual route, but GitHub IPs are sometimes blocked at the kokuchpro login
 rem (all 3 accounts timed out from 2026-11-15). Collect it here too, so it never goes stale.
 "C:\Program Files\nodejs\node.exe" run.mjs --only=kokuchpro >> logs\peatix-scheduled.log 2>&1
-"C:\Program Files\nodejs\node.exe" run.mjs --only=jimoty >> logs\peatix-scheduled.log 2>&1
+rem jimoty: stopped on 2026-11-26 (it always timed out after 20 min and returned nothing). To re-enable, add: node.exe run.mjs --only=jimoty
 rem Katakana names for the dashboard copy button (adds only new names; failures are ignored).
 "C:\Program Files\nodejs\node.exe" scripts\build-name-kana.mjs --cap=400 >> logs\peatix-scheduled.log 2>&1

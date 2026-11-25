@@ -8,6 +8,7 @@ import {
   appendWhitekeyCancelled,
   appendWhitekeyLedger,
   appendWhitekeyRunLog,
+  replaceWhitekeyCounts,
   getConfigValue,
   readPlatformEventMap,
   readSheetAsObjects,
@@ -106,6 +107,29 @@ async function refreshPending({ sheetId, raw, official, ledger, wk }) {
   fs.mkdirSync(path.dirname(stamp), { recursive: true });
   fs.writeFileSync(stamp, String(Date.now()));
   console.log(`未入力一覧を更新しました: ${pending.length}件`);
+}
+
+// whitekeyのパーティー一覧に出ている「完了」人数を、イベントごとにシート(WhitekeyCounts)へ書く。
+// 自動入力の実行でwhitekeyにログインしている時に、その場で更新する(追加のログインは増やさない)。今日から3日先までのイベントが対象。
+// ダッシュボードの「whitekey入力 N名 / 予約 M名」の表示に使う。一覧画面を日付ごとに1回読むだけで、受付の中身は読まない(軽い)。
+async function refreshCounts({ sheetId, official, wk, now }) {
+  const today0 = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const horizon = new Date(today0.getTime() + 4 * 86400000);
+  const events = official.filter((e) => { const st = eventStart(e, now); return st >= today0 && st < horizon; });
+  const partiesByDate = new Map();
+  const rows = [];
+  for (const e of events) {
+    const date = ymd(eventStart(e, now));
+    if (!partiesByDate.has(date)) {
+      await showDate(wk.page, date);
+      partiesByDate.set(date, annotateParties(await readParties(wk.page)).map((p) => ({ ...p, hasReceptionButton: true })));
+    }
+    const { party, state } = matchParty({ venue: e.venue, time: e.time, eventName: e.canonicalEventName }, partiesByDate.get(date));
+    if (state !== "一致") continue;
+    rows.push({ eventId: e.canonicalEventId, eventDate: `${e.month}/${e.day}`, venue: e.venue, time: e.time, partycode: party.partycode, men: party.doneMen, women: party.doneWomen, total: party.doneMen + party.doneWomen, updatedAt: new Date().toISOString() });
+  }
+  await replaceWhitekeyCounts(sheetId, rows);
+  console.log(`whitekey入力人数を更新しました: ${rows.length}イベント`);
 }
 
 async function main() {
@@ -381,6 +405,12 @@ async function main() {
       } catch (err) {
         console.warn("キャンセルの反映に失敗しました:", err.message);
       }
+    }
+    // 3.8 whitekeyの入力人数(完了)の更新(ログインしている今のうちに。失敗しても入力処理には影響させない)
+    try {
+      await refreshCounts({ sheetId, official, wk, now });
+    } catch (err) {
+      console.warn("入力人数の更新に失敗しました:", err.message);
     }
     // 4. 未入力一覧の更新(1時間に1回まで)
     try {

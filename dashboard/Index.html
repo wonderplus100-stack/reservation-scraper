@@ -216,6 +216,7 @@
   .stat-chip.male { background: #e8f1ff; color: #175cd3; }
   .stat-chip.female { background: #fdecf3; color: #c11574; }
   .stat-chip.sum { background: #ecfdf3; color: #067647; }
+  .stat-chip.warn { background: #fff4e5; color: #b54708; }
   .guest-list { margin-top: 6px; max-height: 520px; overflow-y: auto; border-top: 1px solid #eee; }
   .guest { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; align-items: center; padding: 9px 6px; border-bottom: 1px solid #f0f1f3; }
   .guest:nth-child(even) { background: #fafbfc; }
@@ -265,7 +266,7 @@
       <button id="updateNowButton" disabled>選んだ取得先を更新</button>
       <span class="update-status" id="updateStatusText"></span>
     </div>
-    <p class="update-note">Googleフォーム・こくちーずは、PCが止まっていても、30分おきに自動で更新されます。Peatix・公式サイト予約・イベマド・ジモティは、専用PCが起動している間、2時間おきに自動で更新されます。このボタンの更新も、専用PCが起動している時に行われます。</p>
+    <p class="update-note">Googleフォーム・こくちーずは、PCが止まっていても、30分おきに自動で更新されます。Peatix・公式サイト予約・イベマドは、専用PCが起動している間、2時間おきに自動で更新されます。このボタンの更新も、専用PCが起動している時に行われます。</p>
   </div>
 </details>
 <details class="source-panel" id="whitekeyPanel" hidden>
@@ -307,11 +308,11 @@
   // ---- 集客の区分(全体 / Whitekey / Wonder+) ----
   //  全体: すべての取得元を合算
   //  Whitekey: Wonder+公式サイト(公式の予約)と、こくちーず(Whitekey・Enjoyjapanのアカウント)
-  //  Wonder+: それ以外の集客(Peatix・イベマド・ジモティ・Googleフォーム・つなげーと など)
+  //  Wonder+: それ以外の集客(Peatix・イベマド・Googleフォーム・つなげーと など)
   const GROUP_NOTES = {
     all: "すべての取得元の合算です。",
     whitekey: "Wonder+公式サイトの予約と、こくちーず(Whitekey・Enjoy Japan)の予約です。",
-    wonder: "Whitekey以外の集客(Peatix・イベマド・ジモティ・Googleフォーム・Wonder+のこくちーずなど)です。"
+    wonder: "Whitekey以外の集客(Peatix・イベマド・Googleフォーム・Wonder+のこくちーずなど)です。"
   };
   let viewGroup = "all";
   try { viewGroup = ["all", "whitekey", "wonder"].includes(localStorage.getItem("wpdash_group")) ? localStorage.getItem("wpdash_group") : "all"; } catch (e) {}
@@ -337,6 +338,18 @@
       sourceCounts: (event.sourceCounts || []).filter((s) => groupOfSource(s.source) === viewGroup),
       referrerCounts: []
     };
+  }
+
+  // whitekeyに入っている人数(完了)と、予約の人数の比較。差があれば「未入力の可能性」として目立たせる(スタッフが手で入れた分も含むため目安)。
+  // 数字は、自動入力の実行でwhitekeyにログインした時に更新される(開始前の枠ごと・1時間に1回)。
+  function whitekeyChip(event) {
+    const w = event.whitekey;
+    if (!w) return "";
+    const at = w.updatedAt ? new Date(w.updatedAt).toLocaleTimeString("ja-JP", { hour: "2-digit", minute: "2-digit" }) : "";
+    const reserved = viewGroup === "all" ? event.uniqueCount : null;
+    const short = reserved !== null && w.total < reserved;
+    const diff = reserved === null ? "" : short ? ` / 予約${reserved}名(未入力の可能性 ${reserved - w.total}名)` : ` / 予約${reserved}名`;
+    return `<span class="stat-chip ${short ? "warn" : ""}" title="whitekeyのパーティー一覧の「完了」人数です。スタッフが手で入れた分も含みます。${at}時点">whitekey入力 <b>${w.total}</b>名${diff}${at ? " (" + at + "時点)" : ""}</span>`;
   }
 
   // 氏名の横に出す、性別と金額。性別が媒体から分からない場合は「不明(男)」と出す
@@ -676,6 +689,7 @@
           <span class="stat-chip">不明 <b>${countOf((n) => !n.gender)}</b></span>
           ${prepaidCount ? `<span class="stat-chip prepaid-chip" title="事前決済で支払い済みの人数と金額(whitekeyの料金は0円で入力します)">事前決済 <b>${prepaidCount}</b>${prepaidPaidSum ? " 支払い済み計 <b>" + prepaidPaidSum.toLocaleString("ja-JP") + "円</b>" : ""}</span>` : ""}
           ${amountSum ? `<span class="stat-chip sum">当日の料金合計(目安) <b>${amountSum.toLocaleString("ja-JP")}円</b></span>` : ""}
+          ${whitekeyChip(event)}
         </div>
         <div class="stat-row">
           ${event.sourceCounts.map((s) => `<span class="src-badge ${sourceClass(s.source)}">${escapeHtml(shortSource(s.source))} ${s.count}件</span>`).join("")}
@@ -717,7 +731,6 @@
     { platform: "peatix", note: "専用PCで実行(メール認証コードによるログインが必要)" },
     { platform: "kokuchpro", note: "" },
     { platform: "googleForms", note: "" },
-    { platform: "jimoty", note: "専用PCで実行" },
     { platform: "evemado", note: "専用PCで実行" },
     { platform: "wpBookings", note: "専用PCで実行(公式サイト管理画面にログインが必要)" },
     { platform: "whitekey", note: "専用PCで実行(開始35分前に、その時点の予約をwhitekeyの受付登録へ自動入力)" },
@@ -885,7 +898,7 @@
   let updateBusy = false;
   let updateWasBusy = false;
   let lastSourceRows = [];
-  const UPDATABLE = ["peatix", "wpBookings", "evemado", "jimoty", "googleForms", "kokuchpro"];
+  const UPDATABLE = ["peatix", "wpBookings", "evemado", "googleForms", "kokuchpro"];
   const updateSelection = {}; // 利用者が自分で入れ替えたチェック(platform -> true/false)。触っていない取得先は、失敗・停止中だけ自動でチェックする
 
   // 「データを更新する」の一覧。取得状況(SourceStatus)から、取得先ごとに 更新済み / 古い / 失敗・停止中 を判定する。

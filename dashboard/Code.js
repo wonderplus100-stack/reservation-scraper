@@ -23,7 +23,7 @@ const UPDATE_CONTROL_SHEET = "UpdateControl";
 // sources: 更新を頼まれた取得先(platform名をカンマ区切り) / heartbeatAt: 専用PCの受付プログラムが生きている印(PC側が書く)
 const UPDATE_CONTROL_HEADERS = ["status", "message", "requestedAt", "updatedAt", "sources", "heartbeatAt", "heartbeatInfo"];
 // ボタンから更新を頼める取得先(scrapers/ の名前)。これ以外は受け付けない。
-const UPDATABLE_SOURCES_ = ["peatix", "wpBookings", "evemado", "jimoty", "googleForms", "kokuchpro"];
+const UPDATABLE_SOURCES_ = ["peatix", "wpBookings", "evemado", "googleForms", "kokuchpro"];
 
 function getSheetId_() {
   const id = PropertiesService.getScriptProperties().getProperty(SHEET_ID_PROPERTY_KEY);
@@ -316,6 +316,7 @@ function buildDashboardData_() {
   const today = new Date();
   today.setHours(0, 0, 0, 0);
 
+  const whitekeyCounts = readWhitekeyCounts_(ss);
   const decorated = Array.from(eventGroups.values()).map((group) => {
     let month = group.month;
     let day = group.day;
@@ -339,7 +340,8 @@ function buildDashboardData_() {
       names: Array.from(group.uniqueNames.values())
         .map(({ bookingKeys, ticketCount, ...rest }) => ({ ...rest, dupApplications: bookingKeys.length, dupTickets: ticketCount, companions: ticketCount - bookingKeys.length }))
         .sort(guestOrder_),
-      latestObtainedAt: group.latestObtainedAt
+      latestObtainedAt: group.latestObtainedAt,
+      whitekey: whitekeyCounts[group.eventId] || null // whitekeyの入力人数(完了)。自動入力の実行時に更新(WhitekeyCounts)
     };
   });
 
@@ -594,6 +596,20 @@ function judgeGender_(row) {
   if (/女/.test(text) && !/男/.test(text)) return "女性";
   if (/男/.test(text) && !/女/.test(text)) return "男性";
   return "";
+}
+
+// whitekeyの入力人数(完了)。イベントIDごと。自動入力の実行(専用PC)がwhitekeyにログインした時に WhitekeyCounts シートを更新する。
+function readWhitekeyCounts_(ss) {
+  const sheet = ss.getSheetByName("WhitekeyCounts");
+  const out = {};
+  if (!sheet) return out;
+  readObjects_(sheet).forEach((r) => {
+    const id = String(r.eventId || "");
+    if (!id) return;
+    const iso = (v) => (Object.prototype.toString.call(v) === "[object Date]" ? v.toISOString() : String(v || ""));
+    out[id] = { men: Number(r.men) || 0, women: Number(r.women) || 0, total: Number(r.total) || 0, updatedAt: iso(r.updatedAt) };
+  });
+  return out;
 }
 
 function readWhitekeyPending_(ss) {
@@ -990,7 +1006,7 @@ function doPost(e) {
 // 誰かが開いていれば、2回目以降はすぐ表示される。キャッシュは大きいので、小さく分割して保存する。
 // 入力・集計の対象にしない予約の状態(lib/whitekeyRules.mjs の INACTIVE_STATUS と同じ。変える時は両方そろえること)。
 const INACTIVE_STATUS_ = /キャンセル|払い戻し|払戻|返金|無効|取消|不参加/;
-const DASH_CACHE_PREFIX_ = "dashboard_v23"; // 画面データの形を変えたら数字を上げる(古いキャッシュを使わないため)
+const DASH_CACHE_PREFIX_ = "dashboard_v24"; // 画面データの形を変えたら数字を上げる(古いキャッシュを使わないため)
 const DASH_CACHE_SECONDS_ = 300;
 const DASH_CACHE_CHUNK_ = 30000; // 文字数。1キー100KB上限に、日本語(最大3バイト/文字)でも収まる大きさ
 
