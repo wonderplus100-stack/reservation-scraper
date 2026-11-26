@@ -233,6 +233,23 @@ function buildDashboardData_() {
     if (!slots[part]) slots[part] = eventId;
     slotOfEvent.set(eventId, { part, dayKey });
   }
+  // 名前に「第1部・第2部」が無い企画(13:00と15:00の同じシリーズの2つ + 13:10開始の「セットチケット」)は、
+  // セットのイベントと同じシリーズで、開始時刻の早い順に2つある時に、1部・2部とする(lib/whitekeyPlan.mjs の findSlotPair と同じ考え方)。
+  const seriesOfName_ = (name) => (String(name || "").match(/Wonder[+＋]\s*([A-Za-z0-9]+)/i) || [])[1]?.toLowerCase() || "";
+  for (const [dayKey, slots] of slotsByDay) {
+    if (!slots.both || (slots.p1 && slots.p2)) continue;
+    const setGroup = eventGroups.get(slots.both);
+    const series = seriesOfName_(setGroup.eventName);
+    const cands = Array.from(eventGroups.entries())
+      .filter(([id, g]) => id !== slots.both && g.month === setGroup.month && g.day === setGroup.day && `${g.month}/${g.day}/${detectVenueKey_(g.eventName)}` === dayKey && !slotOfEvent.has(id) && seriesOfName_(g.eventName) === series)
+      .sort((a, b) => (extractStartMinutes_(a[1].eventName) ?? 0) - (extractStartMinutes_(b[1].eventName) ?? 0));
+    if (cands.length === 2) {
+      slots.p1 = cands[0][0];
+      slots.p2 = cands[1][0];
+      slotOfEvent.set(cands[0][0], { part: "p1", dayKey });
+      slotOfEvent.set(cands[1][0], { part: "p2", dayKey });
+    }
+  }
 
   function routeToSlots_(officialId, row) {
     let targetId = officialId;
@@ -491,9 +508,10 @@ function slotPartOf_(eventName) {
 // こくちーずのチケット名(「女性・1部のみ参加…」「男性・2部のみ参加…」「…1部と2部のお得な両方参加…」)から、どの部かを判定する。
 function ticketPartOf_(ticketName) {
   const text = String(ticketName || "");
-  if (/両方|セット/.test(text)) return "both";
-  if (/2部のみ/.test(text)) return "p2";
-  if (/1部のみ/.test(text)) return "p1";
+  // lib/whitekeyRules.mjs の ticketPartOf と同じ判定(変える時は両方そろえること)
+  if (/両方|通し|連続|1s*[&＆・～〜~-－]s*2部|1部s*[と＋+]?s*2部|(?<!ティー|ドリンク|スナック|スイーツ|ケーキ|ランチ|コーヒー)セット/.test(text)) return "both";
+  if (/2部/.test(text)) return "p2";
+  if (/1部/.test(text)) return "p1";
   return "";
 }
 
