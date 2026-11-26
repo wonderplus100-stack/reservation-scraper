@@ -19,7 +19,7 @@ import {
 } from "../lib/sheetsClient.mjs";
 import { fetchEventPostIds } from "../lib/eventPrices.mjs";
 import { executeCancels, findCancelCandidates, findUnledgeredCancelCandidates } from "../lib/whitekeyCancelSync.mjs";
-import { buildEntries, isUpcoming } from "../lib/whitekeyPlan.mjs";
+import { buildEntries, expandSetGroup, isUpcoming } from "../lib/whitekeyPlan.mjs";
 import { annotateParties, findDuplicate, matchParty, normKana } from "../lib/whitekeyMatch.mjs";
 import { ensureSession, openPartyList, openWhitekey, readParties, readRegistrants, showDate } from "../lib/whitekeyClient.mjs";
 import { fillRegistration, leaveWithoutRegistering, openRegistration, readBackRegistration, returnToList, submitRegistration } from "../lib/whitekeyEntry.mjs";
@@ -172,7 +172,9 @@ async function main() {
   const { events: dueEventIds, keys: slotKeys, slots } = forcedEvent
     ? { events: new Set(forcedEvent.split(",").map((s) => s.trim()).filter(Boolean)), keys: [], slots: ["指定イベント"] }
     : dueSlots(official, now, stamps);
-  const due = official.filter((e) => dueEventIds.has(e.canonicalEventId));
+  // セット(1部+2部)のイベントがあるときは、セット・1部・2部をまとめて対象にする(セットの予約は1部・2部のパーティーに入れるため)。
+  const dueWithSets = expandSetGroup(official, dueEventIds);
+  const due = official.filter((e) => dueWithSets.has(e.canonicalEventId));
   const dueIds = new Set(due.map((e) => e.canonicalEventId));
   const markDone = () => { if (!simulated && slotKeys.length > 0) writeStamps(stamps, slotKeys, now); };
   console.log(`[${now.toLocaleString("ja-JP")}] 実行する枠: ${slots.join(" / ") || "なし"} / 対象イベント: ${due.length}件 / ${commit ? "登録する" : "予定を表示するだけ(登録しない)"}`);

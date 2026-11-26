@@ -270,6 +270,9 @@
   .stat-chip.female { background: #fdecf3; color: #c11574; }
   .stat-chip.sum { background: #ecfdf3; color: #067647; }
   .stat-chip.warn { background: #fff4e5; color: #b54708; }
+  /* 画面の右下に常に出る「ページの更新」ボタン */
+  .page-refresh { position: fixed; right: 16px; bottom: 16px; z-index: 50; padding: 11px 16px; border: 0; border-radius: 999px; background: #175cd3; color: #fff; font-size: 14px; font-weight: 600; box-shadow: 0 4px 14px rgba(16, 24, 40, .28); cursor: pointer; }
+  .page-refresh:disabled { background: #98a2b3; cursor: default; }
   .guest-list { margin-top: 6px; max-height: 520px; overflow-y: auto; border-top: 1px solid #eee; }
   .guest { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; align-items: center; padding: 9px 6px; border-bottom: 1px solid #f0f1f3; }
   .guest:nth-child(even) { background: #fafbfc; }
@@ -352,6 +355,7 @@
 <div id="unlinkedView" hidden></div>
 <textarea id="copySource"></textarea>
 
+<button type="button" class="page-refresh" id="pageRefresh" title="最新のデータを読み込み直します(数十秒かかることがあります)">↻ ページを更新</button>
 <script>
   const REFRESH_INTERVAL_MS = 5 * 60 * 1000; // 5分ごとに自動更新
   let currentData = { upcomingEvents: [], pastEvents: [], unlinked: [], legacy: [] };
@@ -909,7 +913,12 @@
         </div>`).join("");
   }
 
+  function resetPageRefresh() {
+    const b = document.getElementById("pageRefresh");
+    if (b) { b.disabled = false; b.textContent = "↻ ページを更新"; }
+  }
   function render(data) {
+    resetPageRefresh();
     try {
       if (data && data.error) {
         document.getElementById("updatedAt").textContent = "サーバーエラー: " + data.message + " / " + data.stack;
@@ -929,10 +938,19 @@
     }
   }
 
+  // 右下の「ページを更新」: キャッシュを使わず、いまのデータで組み立て直して表示し直す(画面は開いたまま)。
+  document.getElementById("pageRefresh").addEventListener("click", () => {
+    const b = document.getElementById("pageRefresh");
+    b.disabled = true;
+    b.textContent = "更新中…";
+    load(true);
+  });
+
   function load(fresh) {
     const call = google.script.run
       .withSuccessHandler(render)
       .withFailureHandler((err) => {
+        resetPageRefresh();
         const message = err && err.message ? err.message : String(err);
         document.getElementById("updatedAt").textContent = "読み込みエラー: " + message;
         // 小さな文字では気づけないため、赤い枠で目立たせる(別PCで鍵なしのURLを開いた時など)。
