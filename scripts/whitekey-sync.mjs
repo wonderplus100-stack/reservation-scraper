@@ -393,7 +393,7 @@ async function main() {
         if (doable.length > 0) {
           console.log(`キャンセルの反映: 候補 ${doable.length}件`);
           const results = await executeCancels(wk.page, doable, { commit: true, limit: 8 });
-          const rows = results.filter((r) => ["キャンセル", "既にキャンセル済み"].includes(r.result)).map((r) => ({ bookingKey: r.ledger.bookingKey, partycode: r.ledger.partycode, eventDate: r.ledger.eventDate, name: r.ledger.name, result: r.result, cancelledAt: new Date().toISOString() }));
+          const rows = results.filter((r) => ["キャンセル", "既にキャンセル済み", "whitekeyに見つかりません"].includes(r.result)).map((r) => ({ bookingKey: r.ledger.bookingKey, partycode: r.ledger.partycode, eventDate: r.ledger.eventDate, name: r.ledger.name, result: r.result, cancelledAt: new Date().toISOString() }));
           await appendWhitekeyCancelled(sheetId, rows);
           const did = results.filter((r) => r.result === "キャンセル").length;
           cancelDone = did;
