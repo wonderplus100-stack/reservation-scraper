@@ -24,7 +24,10 @@ function accountsFromEnv() {
   for (const index of [1, 2, 3, 4, 5]) {
     const email = process.env[`KOKUCHPRO_${index}_EMAIL`];
     const password = process.env[`KOKUCHPRO_${index}_PASSWORD`];
-    if (!email || !password) continue;
+    // パスワードが無いアカウントは、画面で手動ログインして保存したセッション(scripts/login-new-account.mjs)で動く。
+    // 保存したセッションが切れたら、取得に失敗して「取得状況」に出るので、もう一度ログインし直す。
+    if (!email) continue;
+    if (!password && !process.env[`KOKUCHPRO_${index}_ACCOUNT_LABEL`]) continue;
     accounts.push({
       label: process.env[`KOKUCHPRO_${index}_ACCOUNT_LABEL`] || `こくちーずPRO${index}`,
       email,
@@ -75,6 +78,10 @@ async function login(page, account) {
   if (!page.url().includes("/auth/login/")) {
     console.error(`[kokuchpro診断] 既にログイン済みのため、フォーム操作をスキップ: url=${page.url()}`);
     return;
+  }
+
+  if (!account.password) {
+    throw new Error(`ログイン切れ: ${account.label} は手動ログインのアカウントです。node scripts/login-new-account.mjs kokuchpro "${account.label}" で再ログインしてください`);
   }
 
   // fill()自体のtimeoutオプションだけに頼ると、ページが繰り返しリダイレクト/

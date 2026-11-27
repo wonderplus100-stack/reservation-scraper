@@ -12,7 +12,7 @@ import { cutoffDate, isUnchanged, rememberFetched } from "../lib/fetchState.mjs"
 // 分ける)頼みになる。
 export function accountsFromEnv() {
   const accounts = [];
-  for (const index of [1, 2]) {
+  for (const index of [1, 2, 3, 4]) {
     const email = process.env[`PEATIX_${index}_EMAIL`];
     if (!email) continue;
     accounts.push({
