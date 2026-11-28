@@ -105,8 +105,16 @@ function buildDashboardData_() {
     const titleVenue = detectVenueKey_(title);
     const eventVenue = officialVenueById.get(officialId) || "";
     if (titleVenue && eventVenue && titleVenue !== eventVenue) return false;
-    const m = title.match(/d{1,2}s*月s*d{1,2}s*日s*[（(][日月火水木金土][）)]s*(d{1,2}):(d{2})/);
-    const t = String(officialTimeById.get(officialId) || "").match(/(d{1,2}):(d{2})/);
+    const t = String(officialTimeById.get(officialId) || "").match(/(\d{1,2}):(\d{2})/);
+    // 朝と夜: 題名が夜のイベントなら午前のイベントに、朝活なら夕方以降のイベントに紐づけない(lib/officialEventMatcher.mjs の isPlausibleMapping と同じ)
+    if (t) {
+      const hour = Number(t[1]);
+      const night = /ナイト|night|夜の部|夜カフェ|夜の交流|ワイン|wine|ディナー|dinner|カクテル|マスカレード|masquerade|仮面|仕事帰り/i.test(title);
+      const morning = /朝活|朝食|モーニング|morning|早朝/i.test(title);
+      if (hour < 12 && night && !morning) return false;
+      if (hour >= 17 && morning && !night) return false;
+    }
+    const m = title.match(/\d{1,2}\s*月\s*\d{1,2}\s*日\s*[（(][日月火水木金土][）)]\s*(\d{1,2}):(\d{2})/);
     if (!m || !t) return true;
     return Math.abs(Number(m[1]) * 60 + Number(m[2]) - (Number(t[1]) * 60 + Number(t[2]))) <= 180;
   }

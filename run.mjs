@@ -14,12 +14,15 @@ import {
   readPostedEvents,
   readSheetAsObjects,
   replaceRawRows,
+  removeAutoPlatformEventMapRows,
+  repinAutoPlatformEventMapRows,
   replaceUnmappedRows,
   resolveCanonicalEventId,
   updateSourceStatus,
   writeSummary
 } from "./lib/sheetsClient.mjs";
 import { resolvePostedEvents } from "./lib/postedEvents.mjs";
+import { revalidateAutoPins } from "./lib/pinRevalidate.mjs";
 import { getSourceReports, reportSource } from "./lib/sourceStatus.mjs";
 import * as evemado from "./scrapers/evemado.mjs";
 import * as googleForms from "./scrapers/googleForms.mjs";
@@ -146,6 +149,20 @@ async function main() {
   const eventMasterById = new Map(eventMaster.map((row) => [row.canonicalEventId, row]));
   const officialById = new Map(officialEvents.map((event) => [event.canonicalEventId, event]));
   const mapByKey = new Map(platformEventMap.map((row) => [platformEventKey(row.platform, row.platformEventId), row]));
+
+  // 自動の紐づけを、いまの公式イベント一覧で確かめ直す(あとから同じ日・会場に別のイベントが載った時に、古い紐づけが残らないように)。
+  {
+    const { repins, removals } = revalidateAutoPins(platformEventMap, officialEvents);
+    if (repins.length > 0 || removals.length > 0) {
+      await repinAutoPlatformEventMapRows(sheetId, repins.map(({ pin, next }) => ({ platform: pin.platform, platformEventId: pin.platformEventId, officialEventId: next.canonicalEventId, officialEventName: next.canonicalEventName })));
+      await removeAutoPlatformEventMapRows(sheetId, removals.map((p) => ({ platform: p.platform, platformEventId: p.platformEventId })));
+      for (const { pin, next } of repins) {
+        mapByKey.set(platformEventKey(pin.platform, pin.platformEventId), { ...pin, officialEventId: next.canonicalEventId, officialEventName: next.canonicalEventName });
+      }
+      for (const p of removals) mapByKey.delete(platformEventKey(p.platform, p.platformEventId));
+      console.log(`自動の紐づけの見直し: 付け替え ${repins.length}件 / 外した ${removals.length}件`);
+    }
+  }
 
   // 解決の優先順位:
   //  1) 媒体側のイベントID(PlatformEventMap)  ← タイトルが編集されても外れない
