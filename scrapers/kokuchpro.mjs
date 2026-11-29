@@ -184,20 +184,30 @@ async function getEventTitle(page) {
 let diagnosedHeaders = false;
 
 async function downloadReservationNames(page, eventHash, dateId) {
-  await page.goto(`https://www.kokuchpro.com/admin/participant/e-${eventHash}/d-${dateId}/`, {
-    waitUntil: "domcontentloaded"
-  });
-
-  const downloadButton = page.getByText("参加者名簿のダウンロード", { exact: false });
-  if ((await downloadButton.count()) === 0) {
-    // 申込みが0件の場合など、ボタン自体が表示されないことがある。
-    return [];
+  // こくちーずは、ときどきページの読み込みやダウンロードが60秒を超えて失敗する(その1件の失敗で、アカウント全体の取得が
+  // 落ちて古いデータのままになっていた 2026-11-29)。1つのイベントにつき、最大3回まで読み込み直す。
+  let download = null;
+  for (let attempt = 1; attempt <= 3 && !download; attempt += 1) {
+    try {
+      await page.goto(`https://www.kokuchpro.com/admin/participant/e-${eventHash}/d-${dateId}/`, {
+        waitUntil: "domcontentloaded",
+        timeout: 90000
+      });
+      const downloadButton = page.getByText("参加者名簿のダウンロード", { exact: false });
+      if ((await downloadButton.count()) === 0) {
+        // 申込みが0件の場合など、ボタン自体が表示されないことがある。
+        return [];
+      }
+      [download] = await Promise.all([
+        page.waitForEvent("download", { timeout: 90000 }),
+        downloadButton.first().click()
+      ]);
+    } catch (err) {
+      if (attempt >= 3) throw err;
+      console.error(`[kokuchpro診断] 名簿の取得をやり直します(${attempt}/3): ${String(err.message).split("\n")[0]}`);
+      await page.waitForTimeout(3000 * attempt);
+    }
   }
-
-  const [download] = await Promise.all([
-    page.waitForEvent("download"),
-    downloadButton.first().click()
-  ]);
   const path = await download.path();
   if (!path) {
     console.warn("こくちーずPRO: CSVのダウンロードに失敗しました(一時ファイルが取得できません)");

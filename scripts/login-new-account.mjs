@@ -1,6 +1,8 @@
 import fs from "node:fs";
 import { chromium } from "playwright";
 import { launchProfileContext, storageStatePath } from "../lib/browser.mjs";
+import { rightHalfArgs } from "../lib/screenArea.mjs";
+import { recordLogin } from "./session-check.mjs";
 
 // 新しく追加したアカウント(.env の KOKUCHPRO_n / PEATIX_n に、ラベルとメール欄の目印だけ書いたもの)を、
 // 画面付きのブラウザで手動ログインして、そのログイン済みセッションを保存する。パスワードはこのシステムには保存しない
@@ -51,10 +53,10 @@ async function main() {
   console.log("ログインが完了すると、自動で検知して保存します(最大15分待ちます)。\n");
 
   if (platform === "kokuchpro") {
-    const browser = await chromium.launch({ headless: false, channel: "chrome" }).catch(() => chromium.launch({ headless: false }));
+    const browser = await chromium.launch({ headless: false, channel: "chrome", args: rightHalfArgs() }).catch(() => chromium.launch({ headless: false, args: rightHalfArgs() }));
     const context = await browser.newContext({ locale: "ja-JP", extraHTTPHeaders: { "Accept-Language": "ja-JP,ja;q=0.9" } });
     const page = await context.newPage();
-    await page.goto("https://www.kokuchpro.com/auth/login/", { waitUntil: "domcontentloaded" });
+    await page.goto("https://www.kokuchpro.com/auth/login/", { waitUntil: "domcontentloaded", timeout: 90000 });
     const ok = await waitUntil(async () => /kokuchpro\.com\/mypage\//.test(page.url()));
     if (!ok) {
       console.error("15分以内にログインを確認できませんでした。もう一度実行してください。");
@@ -69,10 +71,13 @@ async function main() {
       process.exit(2);
     }
     await context.storageState({ path: storageStatePath(`kokuchpro-${label}`) });
+    recordLogin("kokuchpro", label);
     console.log(`ログインを確認し、保存しました: ${storageStatePath(`kokuchpro-${label}`)}`);
     await browser.close();
   } else {
-    const context = await launchProfileContext(`peatix-${label}`, { headless: false });
+    const context = await launchProfileContext(`peatix-${label}`, { headless: false, extra: { args: rightHalfArgs() } });
+    // --fresh: いまのログインを消して、ログインし直す(まもなく切れる前に、期限を延ばし直すため)
+    if (process.argv.includes("--fresh")) await context.clearCookies();
     const page = context.pages()[0] || (await context.newPage());
     await page.goto("https://peatix.com/signin", { waitUntil: "domcontentloaded" });
     const ok = await waitUntil(async () => /peatix\.com\/user\/\d+\/dashboard/.test(page.url()));
@@ -82,6 +87,7 @@ async function main() {
       process.exit(2);
     }
     await context.storageState({ path: storageStatePath(`peatix-${label}`) });
+    recordLogin("peatix", label);
     console.log(`ログインを確認し、保存しました: ${storageStatePath(`peatix-${label}`)}`);
     await context.close();
   }

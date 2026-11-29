@@ -16,6 +16,8 @@ rem Pull the latest improvements from GitHub first, so every PC runs the same (l
 rem Fast-forward only: it never overwrites local changes; a failure is ignored and the current code is used.
 git pull --ff-only --quiet >> logs\peatix-scheduled.log 2>&1
 call npm install --no-audit --no-fund --silent >> logs\peatix-scheduled.log 2>&1
+rem Login health check first (Peatix etc. need an emailed code, so they cannot re-login by themselves): flags expired / soon-to-expire logins on the dashboard.
+"C:\Program Files\nodejs\node.exe" scripts\session-check.mjs >> logs\peatix-scheduled.log 2>&1
 "C:\Program Files\nodejs\node.exe" run.mjs --only=peatix >> logs\peatix-scheduled.log 2>&1
 "C:\Program Files\nodejs\node.exe" run.mjs --only=wpBookings >> logs\peatix-scheduled.log 2>&1
 "C:\Program Files\nodejs\node.exe" run.mjs --only=evemado >> logs\peatix-scheduled.log 2>&1
