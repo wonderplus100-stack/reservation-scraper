@@ -23,6 +23,14 @@ import {
 } from "./lib/sheetsClient.mjs";
 import { resolvePostedEvents } from "./lib/postedEvents.mjs";
 import { revalidateAutoPins } from "./lib/pinRevalidate.mjs";
+import { isConsistentWithTimeVenue, matchByTimeAndVenue } from "./lib/timeVenueMatcher.mjs";
+
+// 行から、時間と会場による紐づけに使う情報(月日・開始時刻・会場の文字)を取り出す。月日は、題名の最後の「○月○日」。
+function timeVenueOf(row) {
+  const dates = [...String(row.rawEventName || "").matchAll(/(\d{1,2})月\s*(\d{1,2})日/g)];
+  const last = dates[dates.length - 1];
+  return { month: last ? Number(last[1]) : null, day: last ? Number(last[2]) : null, startTime: row.eventStartTime || "", venueText: row.eventVenue || "" };
+}
 import { getSourceReports, reportSource } from "./lib/sourceStatus.mjs";
 import * as evemado from "./scrapers/evemado.mjs";
 import * as googleForms from "./scrapers/googleForms.mjs";
@@ -222,7 +230,7 @@ async function main() {
       if (mapped && mapped.officialEventId === IGNORE_EVENT_ID) continue; // 人が「対象外」と確定済み
       let official = mapped ? officialById.get(mapped.officialEventId) : null;
       // 自動で固定した紐づけ(人が確定した manual は除く)が、あり得ない組み合わせ(恋愛・合コン系の題名・開始時刻が3時間超ずれる)なら、使わない
-      if (official && mapped.source !== "manual" && !isPlausibleMapping(row.rawEventName, official)) official = null;
+      if (official && mapped.source !== "manual" && !(isPlausibleMapping(row.rawEventName, official) && isConsistentWithTimeVenue(timeVenueOf(row), official))) official = null;
       if (official) {
         canonicalEventId = official.canonicalEventId;
         canonicalEventName = official.canonicalEventName;
@@ -234,7 +242,7 @@ async function main() {
       if (canonicalEventId === IGNORE_EVENT_ID) continue; // 人が「対象外」と確定済み
       // EventMaster(イベント名→公式イベントの対応表)の紐づけも、あり得ない組み合わせ(恋愛・合コン系・開始時刻が3時間超ずれる・会場が違う)なら使わない
       // (2026-11-21: 100人合コンの予約者が、10:00のMorningBizに紐づいていた)。
-      if (canonicalEventId && officialById.has(canonicalEventId) && !isPlausibleMapping(row.rawEventName, officialById.get(canonicalEventId))) canonicalEventId = null;
+      if (canonicalEventId && officialById.has(canonicalEventId) && !(isPlausibleMapping(row.rawEventName, officialById.get(canonicalEventId)) && isConsistentWithTimeVenue(timeVenueOf(row), officialById.get(canonicalEventId)))) canonicalEventId = null;
       canonicalEventName = canonicalEventId ? eventMasterById.get(canonicalEventId)?.canonicalEventName : null;
       if (canonicalEventId && officialById.has(canonicalEventId)) {
         pinToPlatformEventMap(row, canonicalEventId, canonicalEventName);
@@ -242,7 +250,11 @@ async function main() {
     }
 
     if (!canonicalEventId) {
-      const officialMatch = matchOfficialEvent(row.rawEventName, officialEvents);
+      // 題名から決める。決まらない、または媒体のイベントページの開始時刻・会場と食い違う時は、「開始時刻+会場+日付」で決める
+      // (題名が公式サイトと違うイベント向け。2026-11-29)。
+      let officialMatch = matchOfficialEvent(row.rawEventName, officialEvents);
+      if (officialMatch && !isConsistentWithTimeVenue(timeVenueOf(row), officialMatch)) officialMatch = null;
+      if (!officialMatch) officialMatch = matchByTimeAndVenue(timeVenueOf(row), officialEvents);
       if (officialMatch) {
         canonicalEventId = officialMatch.canonicalEventId;
         canonicalEventName = officialMatch.canonicalEventName;

@@ -155,7 +155,10 @@ async function listSessionRows(page) {
         const dateMatch = text.slice(dateIndex).match(/(\d{4}年\d{1,2}月\d{1,2}日[^ ]*\s*\d{1,2}:\d{2}[〜~-]\d{1,2}:\d{2})/);
         const dateLabel = dateMatch ? dateMatch[1] : "";
         const title = text.slice(0, dateIndex).replace(/^注目\s*/, "").trim();
-        rowsByKey.set(key, { eventHash: hash, dateId, title, dateLabel, date: parseJaDate(dateLabel || text.slice(dateIndex)), closed });
+        // 時間と会場による紐づけ用: 一覧の「開催場所 〜 ジャンル」と、開催日の開始時刻
+        const venueMatch = text.match(/開催場所\s*(.+?)\s*(?:ジャンル|主催)/);
+        const timeMatch = dateLabel.match(/(\d{1,2}:\d{2})\s*[〜~-]/);
+        rowsByKey.set(key, { eventHash: hash, dateId, title, dateLabel, venue: venueMatch ? venueMatch[1] : "", startTime: timeMatch ? timeMatch[1].padStart(5, "0") : "", date: parseJaDate(dateLabel || text.slice(dateIndex)), closed });
       }
       if (rowsByKey.size === before) break; // これ以上新しい行が無ければ次ページは無い
     }
@@ -317,6 +320,8 @@ async function scrapeAccount(account) {
           // 自動投稿ツールが記録する公開URL(/event/{ハッシュ}/{開催ID}/)と
           // 同じ「ハッシュ/開催ID」形式のキー。タイトルが変わっても不変。
           platformEventId: `${session.eventHash}/${session.dateId}`,
+          eventStartTime: session.startTime || "",
+          eventVenue: session.venue || "",
           reservationName: entry.name,
           // 同じ申込を二重に入力しないためのキー(申込番号が無い場合は氏名で代用)。
           bookingKey: `kokuchpro|${session.eventHash}/${session.dateId}|${entry.bookingNo || entry.name}`,
@@ -381,6 +386,8 @@ export async function collect(context = {}) {
         account: account.label,
         rawEventName: reservation.rawEventName,
         platformEventId: reservation.platformEventId,
+        eventStartTime: reservation.eventStartTime || "",
+        eventVenue: reservation.eventVenue || "",
         reservationName: reservation.reservationName,
         bookingKey: reservation.bookingKey,
         bookingStatus: reservation.bookingStatus,

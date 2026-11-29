@@ -1,5 +1,6 @@
 import { reportSource } from "../lib/sourceStatus.mjs";
 import fs from "node:fs";
+import path from "node:path";
 import { readFile } from "node:fs/promises";
 import { chromium } from "playwright";
 import { withBrowser, storageStatePath, launchProfileContext } from "../lib/browser.mjs";
@@ -250,26 +251,37 @@ async function listEvents(page, dashboardUrl) {
   const cutoff = cutoffDate();
   const targetMonth = { year: cutoff.getFullYear(), month: cutoff.getMonth() + 1 };
 
-  await scrollToLoadAll(page, { stopBeforeMonth: targetMonth });
-  const { events: publishedEvents, sampleContainerTexts: publishedSamples } = await collectEventsFromDom(page);
-  for (const ev of publishedEvents) allEvents.set(ev.eventId, ev);
-  lastSamples = publishedSamples;
-  console.error(`[peatix診断] 公開中タブ イベント件数=${publishedEvents.length}`);
+  // 1つのアカウントに複数のグループがある場合(例: こむこむ交流会のアカウントは「こむこむ会」と「こむこむ交流会」の2グループ)、
+  // ダッシュボードにはグループごとに「公開中|N」「終了|N」のタブが並ぶ。以前は最初のグループしか読まず、2つ目のグループの
+  // 39件+216件のイベントが取り込まれていなかった(2026-11-29)。全てのグループのタブを順に開いて集める。
+  const publishedTabs = page.getByRole("link", { name: /^公開中\s*\|/ });
+  const groupCount = Math.max(await publishedTabs.count().catch(() => 0), 1);
+  for (let g = 0; g < groupCount; g += 1) {
+    if (groupCount > 1 || g > 0) {
+      await publishedTabs.nth(g).click().catch((e) => console.error(`[peatix診断] 公開中タブ(${g + 1}つ目)のクリックに失敗: ${e.message}`));
+      await page.waitForLoadState("networkidle").catch(() => {});
+      await page.waitForTimeout(2000);
+    }
+    await scrollToLoadAll(page, { stopBeforeMonth: targetMonth });
+    const { events: publishedEvents, sampleContainerTexts: publishedSamples } = await collectEventsFromDom(page);
+    for (const ev of publishedEvents) allEvents.set(ev.eventId, ev);
+    lastSamples = publishedSamples;
+    console.error(`[peatix診断] 公開中タブ(グループ${g + 1}/${groupCount}) イベント件数=${publishedEvents.length}`);
+  }
 
   const endedTab = page.getByRole("link", { name: /^終了\s*\|/ });
   const endedTabCount = await endedTab.count().catch(() => 0);
-  if (endedTabCount > 0) {
-    await endedTab.first().click().catch((e) => console.error(`[peatix診断] 終了タブのクリックに失敗: ${e.message}`));
+  for (let g = 0; g < endedTabCount; g += 1) {
+    await endedTab.nth(g).click().catch((e) => console.error(`[peatix診断] 終了タブ(${g + 1}つ目)のクリックに失敗: ${e.message}`));
     await page.waitForLoadState("networkidle").catch(() => {});
     await page.waitForTimeout(2000);
     await scrollToLoadAll(page, { stopBeforeMonth: targetMonth });
     const { events: endedEvents, sampleContainerTexts: endedSamples } = await collectEventsFromDom(page);
     for (const ev of endedEvents) allEvents.set(ev.eventId, ev);
     lastSamples = endedSamples;
-    console.error(`[peatix診断] 終了タブ イベント件数=${endedEvents.length}`);
-  } else {
-    console.error("[peatix診断] 終了タブが見つかりませんでした");
+    console.error(`[peatix診断] 終了タブ(グループ${g + 1}/${endedTabCount}) イベント件数=${endedEvents.length}`);
   }
+  if (endedTabCount === 0) console.error("[peatix診断] 終了タブが見つかりませんでした");
 
   const beforeFilterCount = allEvents.size;
   const cutoffKey = cutoff.getFullYear() * 10000 + (cutoff.getMonth() + 1) * 100 + cutoff.getDate();
@@ -409,6 +421,48 @@ export async function ensureLoggedIn(accountLabel, { onStatus, timeoutMs = 15 * 
 }
 
 // チケット名(参加者リストCSVの表記)から、イベントのチケット設定の金額を引く。空白・全角空白の違いは無視する。
+// イベントページの「開始時刻」と「会場(市区町村)」を読む。見出しは「(日) 10:00 東京都千代田区 By 主催者」の形。
+// 題名に日付・会場・時刻が無い、または題名が公式サイトと違うイベントを、時間と会場で公式イベントに紐づけるために使う
+// (lib/timeVenueMatcher.mjs。2026-11-29 こむこむ交流会の対応)。結果は data/peatix-event-meta.json に覚え、同じイベントは開き直さない。
+const META_PATH = path.resolve("data", "peatix-event-meta.json");
+function readMetaCache() {
+  try { return JSON.parse(fs.readFileSync(META_PATH, "utf8")); } catch { return {}; }
+}
+function writeMetaCache(cache) {
+  fs.mkdirSync(path.dirname(META_PATH), { recursive: true });
+  fs.writeFileSync(META_PATH, JSON.stringify(cache));
+}
+export function cachedEventMeta(eventId) {
+  return readMetaCache()[String(eventId)] || null;
+}
+
+async function readEventMeta(page, eventId) {
+  await page.goto(`https://peatix.com/event/${eventId}`, { waitUntil: "domcontentloaded", timeout: 60000 });
+  await page.waitForLoadState("networkidle", { timeout: 15000 }).catch(() => {});
+  const text = await page.evaluate(() => document.body.innerText.replace(/\s+/g, " "));
+  const m = text.match(/\([日月火水木金土]\)\s*(\d{1,2}:\d{2})\s+(.+?)\s+By\s/);
+  return m ? { startTime: m[1].padStart(5, "0"), venue: m[2].trim() } : null;
+}
+
+async function loadEventMetas(page, events, maxFetch = 80) {
+  const cache = readMetaCache();
+  let fetched = 0;
+  for (const event of events) {
+    const id = String(event.eventId);
+    if (cache[id] || fetched >= maxFetch) continue;
+    try {
+      const meta = await readEventMeta(page, id);
+      if (meta) cache[id] = { ...meta, fetchedAt: new Date().toISOString() };
+    } catch (err) {
+      console.error(`[peatix診断] イベントページ(${id})の時刻・会場の取得に失敗: ${String(err.message).split("\n")[0]}`);
+    }
+    fetched += 1;
+    await page.waitForTimeout(300);
+  }
+  if (fetched > 0) writeMetaCache(cache);
+  return cache;
+}
+
 function ticketPrice(tickets, ticketName) {
   const norm = (t) => String(t || "").replace(/[\s　]+/g, "");
   const target = norm(ticketName);
@@ -433,6 +487,8 @@ async function scrapeAccount(account) {
       );
     }
     const events = await listEvents(page, dashboardUrl);
+    // 申込のあるイベントの、開始時刻と会場(時間と会場による紐づけ用)。同じイベントは覚えていて開き直さない。
+    const metas = await loadEventMetas(page, events.filter((e) => e.applied));
 
     const reservations = [];
     const skippedUnchanged = new Set();
@@ -461,6 +517,8 @@ async function scrapeAccount(account) {
         reservations.push({
           rawEventName,
           platformEventId: String(event.eventId),
+          eventStartTime: (metas[String(event.eventId)] || {}).startTime || "",
+          eventVenue: (metas[String(event.eventId)] || {}).venue || "",
           reservationName: attendee.name,
           readingKatakana: attendee.readingKatakana,
           bookingKey: `peatix|${event.eventId}|${attendee.orderKey || attendee.name}`,
@@ -508,6 +566,8 @@ export async function collect(context = {}) {
         account: account.label,
         rawEventName: reservation.rawEventName,
         platformEventId: reservation.platformEventId,
+        eventStartTime: reservation.eventStartTime || "",
+        eventVenue: reservation.eventVenue || "",
         reservationName: reservation.reservationName,
         readingKatakana: reservation.readingKatakana || "",
         bookingKey: reservation.bookingKey,
@@ -524,7 +584,14 @@ export async function collect(context = {}) {
     for (const row of context.existingRaw || []) {
       if (row.platform !== "peatix" || row.account !== account.label) continue;
       const id = String(row.platformEventId);
-      if (!listed.has(id) || unchanged.has(id)) rows.push(row);
+      if (!listed.has(id) || unchanged.has(id)) {
+        // 引き継ぐ行にも、開始時刻・会場が無ければ補う(覚えているイベントの分)
+        if (!row.eventStartTime) {
+          const meta = cachedEventMeta(id);
+          if (meta) { row.eventStartTime = meta.startTime; row.eventVenue = meta.venue; }
+        }
+        rows.push(row);
+      }
     }
   }
   return rows;
