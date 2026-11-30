@@ -298,7 +298,7 @@ function buildDashboardData_() {
     // (元の媒体の予約には何もしない。表示から外すだけ)
     if (row.platform === "kokuchpro" && isDummyName_(row.reservationName)) continue;
     // 予約一覧から外す個人(ユーザー指定)は、媒体を問わず名簿に出さない。
-    if (isExcludedPerson_(row.reservationName)) continue;
+    if (isExcludedPerson_(row.reservationName) || isDummyBookingOfAccount_(row)) continue;
     // キャンセル・払い戻し・Peatixの不参加などは、人数に数えない(2026-11-14 人数が実際より多く出ていた)。
     if (INACTIVE_STATUS_.test(String(row.bookingStatus || ""))) continue;
     // 人が「対象外」と確定した予約は、集計にも未紐づけにも出さない。
@@ -531,6 +531,15 @@ function isDummyName_(name) {
 
 // 予約一覧から外す個人(lib/whitekeyRules.mjs の isExcludedPerson と同じ。変える時は両方そろえること)。
 const EXCLUDED_PERSON_PATTERN_ = /高杉裕輔|タカスギユウスケ|たかすぎゆうすけ|yusuketakasugi|takasugiyusuke/i;
+// アカウントごとのダミー予約(動作確認用の予約)。こむこむ交流会のアカウントにある「野本祐太」(代表者の確認用の予約。
+// 1つのイベントに5〜12件ずつ入っている)は、ダミーとして集客人数に数えない(ユーザー指定 2026-11-30)。
+// 他のアカウント(Whitekey等)の「野本 祐太」は、対象外(別の予約として数える)。
+function isDummyBookingOfAccount_(row) {
+  const account = String(row.account || "");
+  const name = String(row.reservationName || "").normalize("NFKC").replace(/[\s★☆]/g, "");
+  return /こむこむ/.test(account) && name === "野本祐太";
+}
+
 function isExcludedPerson_(name) {
   const text = String(name || "").normalize("NFKC").replace(/\s/g, "");
   // 氏名欄がURL(「https://share.google/…」等)のお客様は、一覧から外す(ユーザー指定 2026-11-17)
