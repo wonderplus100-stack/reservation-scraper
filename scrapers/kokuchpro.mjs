@@ -1,4 +1,5 @@
 import { reportSource } from "../lib/sourceStatus.mjs";
+import { readAccountConfig } from "../lib/accountConfig.mjs";
 import { readFile } from "node:fs/promises";
 import { submitForm, withBrowser } from "../lib/browser.mjs";
 import { generateTotpCode } from "../lib/totp.mjs";
@@ -36,6 +37,15 @@ function accountsFromEnv() {
     });
   }
   return accounts;
+}
+
+// config/accounts.json に定義されているが、このPCの .env にログイン情報が無いアカウント。取得はせず、「取得状況」に
+// 「ログイン情報が未設定」と出す(専用PCで scripts/add-new-accounts.cmd を実行してもらうため)。
+function reportUnconfiguredAccounts(accounts) {
+  for (const cfg of readAccountConfig().kokuchpro) {
+    if (accounts.some((a) => a.label === cfg.label)) continue;
+    reportSource("kokuchpro", cfg.label, { ok: false, message: "ログイン情報が未設定です。このPCで scripts\\add-new-accounts.cmd を実行して、メールとパスワードを入力してください" });
+  }
 }
 
 // CI環境でpage.goto自体が60秒フルにタイムアウトする問題の原因切り分け用。
@@ -370,6 +380,7 @@ function withAccountTimeout(promise, label) {
 
 export async function collect(context = {}) {
   const accounts = accountsFromEnv();
+  reportUnconfiguredAccounts(accounts);
   const obtainedAt = new Date().toISOString();
   const rows = [];
 

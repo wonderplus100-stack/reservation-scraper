@@ -1,6 +1,7 @@
 import { reportSource } from "../lib/sourceStatus.mjs";
 import fs from "node:fs";
 import path from "node:path";
+import { readAccountConfig } from "../lib/accountConfig.mjs";
 import { readFile } from "node:fs/promises";
 import { chromium } from "playwright";
 import { withBrowser, storageStatePath, launchProfileContext } from "../lib/browser.mjs";
@@ -19,6 +20,11 @@ export function accountsFromEnv() {
     accounts.push({
       label: process.env[`PEATIX_${index}_ACCOUNT_LABEL`] || `Peatix${index}`
     });
+  }
+  // config/accounts.json(GitHub経由で全PCに届く定義)のアカウントも対象にする。.env に書かなくても、専用PCで取得される。
+  // ログイン状態(専用プロファイル)が無ければ、取得に失敗して「取得状況」に「ログイン切れ」と出る。
+  for (const cfg of readAccountConfig().peatix) {
+    if (!accounts.some((a) => a.label === cfg.label)) accounts.push({ label: cfg.label });
   }
   return accounts;
 }
