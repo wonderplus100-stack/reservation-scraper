@@ -663,6 +663,7 @@
   function copyPrefix(source) {
     const text = String(source || "");
     const platform = text.split("/")[0];
+    if (/こむこむ/.test(text)) return "NY"; // こむこむ交流会(Peatix・こくちーず)
     if (platform === "peatix") return /jua/i.test(text) ? "JP" : "P"; // PeatixのWonder Plusは、whitekeyへの自動入力と同じ「P」(ユーザー指定 2026-11-17)
     if (platform === "kokuchpro") return /enjoy/i.test(text) ? "EJ" : /ムーンワルツ/.test(text) ? "MW" : /whitekey/i.test(text) ? "" : "WP";
     if (platform === "googleForms") return "WP";
