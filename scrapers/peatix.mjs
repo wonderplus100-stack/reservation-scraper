@@ -510,8 +510,16 @@ async function scrapeAccount(account) {
       }
       // WAF等のアクセス制限を刺激しないよう、イベントページ間に短い間隔を空ける。
       await page.waitForTimeout(400);
-      const attendees = await scrapeEventAttendees(page, event.eventId);
-      rememberFetched(stateKey, event.applied);
+      let attendees = await scrapeEventAttendees(page, event.eventId);
+      // 申込数より取れた参加者が少ない時は、画面の読み込みが途中だった可能性があるため、1回だけ取り直す。
+      // 取れた人数が申込数に届かないうちは「取得済み」と記録しない(以前は、一部しか取れなくても記録して、
+      // 6時間は取り直さず、こむこむ交流会の3名が漏れたままになった 2026-11-30)。
+      if (attendees.length < event.applied) {
+        await page.waitForTimeout(2000);
+        const again = await scrapeEventAttendees(page, event.eventId);
+        if (again.length > attendees.length) attendees = again;
+      }
+      if (attendees.length >= event.applied) rememberFetched(stateKey, event.applied);
       // 公式スケジュール(matchOfficialEvent)は日付+会場をrawEventNameの
       // テキストから抽出するため、Peatixのイベントタイトル自体には日付が
       // 含まれない(ダッシュボード上は別欄表示)点を補って埋め込む。
