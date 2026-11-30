@@ -608,7 +608,7 @@ function personInfo_(group, row) {
   // 事前決済(チケット名に「事前決済」を含む / Peatix「Jua Party」は全て事前決済)は支払い済みなので、料金は0円(lib/whitekeyPlan.mjs の isPrepaid と同じ)。
   // 予約者名に決済済みの文言(「事前決済」「事前払い済」「支払い済み」など)が入っている予約も、事前決済と同じ扱い(lib/whitekeyName.mjs の hasPaymentWords と同じ)。
   const paymentWords = /(?:事前(?:払い?|支払い?|決済|入金|振込)(?:済み?|ずみ|完了)?|(?:支払い?|決済|入金|振込|払い?)(?:済み?|ずみ|完了)|先払い|前払い)/i;
-  const prepaid = /事前決済/.test(String(row.ticketName || "")) || paymentWords.test(String(row.reservationName || "")) || (String(row.platform || "") === "peatix" && /jua/i.test(String(row.account || "")));
+  const prepaid = /事前決済/.test(String(row.ticketName || "")) || paymentWords.test(String(row.reservationName || "")) || (String(row.platform || "") === "peatix" && /jua|こむこむ/i.test(String(row.account || "")));
   if (prepaid) {
     paidAmount = amount;
     amount = 0;

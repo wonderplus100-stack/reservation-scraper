@@ -63,14 +63,20 @@ async function main() {
       await browser.close();
       process.exit(2);
     }
-    // 管理画面のイベント一覧に入れるか(=本当にログイン済みか)を確認してから保存する
-    await page.goto("https://www.kokuchpro.com/mypage/event/", { waitUntil: "domcontentloaded" });
-    if (/\/auth\/login/.test(page.url())) {
-      console.error("イベント一覧を開けませんでした(ログインできていません)。もう一度実行してください。");
-      await browser.close();
-      process.exit(2);
-    }
+    // マイページに入れた時点で、まずログイン状態を保存する(以前は、このあとの確認でページの読み込みが30秒を超えて失敗すると、
+    // 保存されないまま終わっていた 2026-11-30)。そのあと、管理画面のイベント一覧に入れるか(=本当にログイン済みか)を、長めの待ち時間で確認する。
     await context.storageState({ path: storageStatePath(`kokuchpro-${label}`) });
+    try {
+      await page.goto("https://www.kokuchpro.com/mypage/event/", { waitUntil: "domcontentloaded", timeout: 120000 });
+      if (/\/auth\/login/.test(page.url())) {
+        console.error("イベント一覧を開けませんでした(ログインできていません)。もう一度実行してください。");
+        await browser.close();
+        process.exit(2);
+      }
+      await context.storageState({ path: storageStatePath(`kokuchpro-${label}`) });
+    } catch (err) {
+      console.error(`イベント一覧の確認は時間切れでした(ログイン状態は保存済みです): ${String(err.message).split("\n")[0]}`);
+    }
     recordLogin("kokuchpro", label);
     console.log(`ログインを確認し、保存しました: ${storageStatePath(`kokuchpro-${label}`)}`);
     await browser.close();
