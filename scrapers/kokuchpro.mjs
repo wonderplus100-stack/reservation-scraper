@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import { submitForm, withBrowser } from "../lib/browser.mjs";
 import { generateTotpCode } from "../lib/totp.mjs";
 import { decodeShiftJis, findColumn, tableFromCsv } from "../lib/csv.mjs";
-import { isTooOld, parseJaDate } from "../lib/fetchState.mjs";
+import { isTooOld, isUnchanged, parseJaDate, rememberFetched } from "../lib/fetchState.mjs";
 
 const LOGIN_URL = "https://www.kokuchpro.com/auth/login/";
 // 「募集中イベント」「終了イベント」の両方を対象にする(終了済みの回にも参加者は残る)。
@@ -158,7 +158,10 @@ async function listSessionRows(page) {
         // 時間と会場による紐づけ用: 一覧の「開催場所 〜 ジャンル」と、開催日の開始時刻
         const venueMatch = text.match(/開催場所\s*(.+?)\s*(?:ジャンル|主催)/);
         const timeMatch = dateLabel.match(/(\d{1,2}:\d{2})\s*[〜~-]/);
-        rowsByKey.set(key, { eventHash: hash, dateId, title, dateLabel, venue: venueMatch ? venueMatch[1] : "", startTime: timeMatch ? timeMatch[1].padStart(5, "0") : "", date: parseJaDate(dateLabel || text.slice(dateIndex)), closed });
+        // 一覧の「定員70人 残り69」から、申込数を求める(前回と同じなら名簿を開かない。申込0件なら開かない)
+        const capMatch = text.match(/定員\s*(\d+)\s*人\s*残り\s*(\d+)/);
+        const applied = capMatch ? Number(capMatch[1]) - Number(capMatch[2]) : null;
+        rowsByKey.set(key, { eventHash: hash, dateId, title, dateLabel, applied, venue: venueMatch ? venueMatch[1] : "", startTime: timeMatch ? timeMatch[1].padStart(5, "0") : "", date: parseJaDate(dateLabel || text.slice(dateIndex)), closed });
       }
       if (rowsByKey.size === before) break; // これ以上新しい行が無ければ次ページは無い
     }
@@ -291,6 +294,7 @@ async function scrapeAccount(account) {
     // 今回、名簿を取得した開催回(「ハッシュ/開催ID」)。取得しなかった開催回の予約は、前回までのデータを引き継ぐ。
     const fetchedSessionIds = new Set();
     reservations.fetchedSessionIds = fetchedSessionIds;
+    const skippedUnchanged = new Set();
 
     const context = page.context();
     const workers = [page, ...(await Promise.all(Array.from({ length: PARALLEL_PAGES - 1 }, () => context.newPage())))];
@@ -304,7 +308,16 @@ async function scrapeAccount(account) {
           next += 1;
           if (index >= sessions.length) return;
           const session = sessions[index];
-          results[index] = await downloadReservationNames(worker, session.eventHash, session.dateId);
+          const sessionId = `${session.eventHash}/${session.dateId}`;
+          const stateKey = `kokuchpro|${account.label}|${sessionId}`;
+          if (session.applied === 0) {
+            results[index] = []; // 申込0件(取り消しで0件になった場合も含む)。名簿は開かず、前回の行は残さない
+          } else if (session.applied !== null && isUnchanged(stateKey, session.applied)) {
+            skippedUnchanged.add(sessionId); // 申込数が前回と同じ(6時間以内に取得済み)。開かず、前回までのデータを引き継ぐ
+          } else {
+            results[index] = await downloadReservationNames(worker, session.eventHash, session.dateId);
+            if (session.applied !== null) rememberFetched(stateKey, session.applied);
+          }
           done += 1;
           if (done % 20 === 0) console.error(`[kokuchpro診断] 名簿取得 ${done}/${sessions.length}`);
         }
@@ -312,6 +325,7 @@ async function scrapeAccount(account) {
     );
 
     sessions.forEach((session, index) => {
+      if (skippedUnchanged.has(`${session.eventHash}/${session.dateId}`)) return;
       fetchedSessionIds.add(`${session.eventHash}/${session.dateId}`);
       const label = `${session.closed ? "（終了）" : "（募集中）"}${session.dateLabel}`;
       for (const entry of results[index] || []) {
