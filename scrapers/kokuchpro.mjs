@@ -294,7 +294,9 @@ async function scrapeAccount(account) {
     // 今回、名簿を取得した開催回(「ハッシュ/開催ID」)。取得しなかった開催回の予約は、前回までのデータを引き継ぐ。
     const fetchedSessionIds = new Set();
     reservations.fetchedSessionIds = fetchedSessionIds;
-    const skippedUnchanged = new Set();
+    const skippedUnchanged = new Set(); // 今回は名簿を開かなかった開催回(前回と同じ・時間切れ)。前回までのデータを引き継ぐ
+    const startedAt = Date.now();
+    const FETCH_BUDGET_MS = 15 * 60 * 1000; // 名簿を開き続ける上限時間(アカウントごとの上限18分より短くする)
 
     const context = page.context();
     const workers = [page, ...(await Promise.all(Array.from({ length: PARALLEL_PAGES - 1 }, () => context.newPage())))];
@@ -310,7 +312,11 @@ async function scrapeAccount(account) {
           const session = sessions[index];
           const sessionId = `${session.eventHash}/${session.dateId}`;
           const stateKey = `kokuchpro|${account.label}|${sessionId}`;
-          if (session.applied === 0) {
+          if (Date.now() - startedAt > FETCH_BUDGET_MS) {
+            // 時間切れ前に、取れた分だけで切り上げる(残りは前回のデータを引き継ぎ、次の取得で続きを取る。以前は、時間切れで
+            // アカウント全体が失敗し、取れた分も捨てていたため、いつまでも古いデータのままだった 2026-11-30)
+            skippedUnchanged.add(sessionId);
+          } else if (session.applied === 0) {
             results[index] = []; // 申込0件(取り消しで0件になった場合も含む)。名簿は開かず、前回の行は残さない
           } else if (session.applied !== null && isUnchanged(stateKey, session.applied)) {
             skippedUnchanged.add(sessionId); // 申込数が前回と同じ(6時間以内に取得済み)。開かず、前回までのデータを引き継ぐ
