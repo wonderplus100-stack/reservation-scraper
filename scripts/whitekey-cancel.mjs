@@ -54,6 +54,12 @@ async function backToList(page) {
 
 // 受付の行の姓名が、条件(姓の前方一致/完全一致・名の包含)に合うか
 function matches(r, c) {
+  // rawKana: 受付の姓名の表示(例「MWショウカイ 1」)が完全に一致する受付だけ(番号だけが違う受付を区別する時に使う)
+  if (c.rawKana) {
+    const norm = (t) => String(t).replace(/\s+/g, " ").trim();
+    if (norm(r.kana) !== norm(c.rawKana)) return false;
+    return !c.keiyu || r.keiyu === c.keiyu;
+  }
   const k = normKana(String(r.kana));
   const seiOfRow = normKana(String(r.kana).split(/[\s　]/)[0]);
   const sei = normKana(c.sei);
