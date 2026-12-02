@@ -14,6 +14,7 @@ import {
   readPostedEvents,
   readSheetAsObjects,
   replaceRawRows,
+  backupRawRowsIfDue,
   removeAutoPlatformEventMapRows,
   repinAutoPlatformEventMapRows,
   replaceUnmappedRows,
@@ -148,7 +149,9 @@ async function main() {
   const targets = parseOnlyArg();
   // 取得を軽くするため、スクレイパーには「前回までの予約データ」も渡す(古い・変化のないイベントを開かずに、
   // その分の前回のデータを引き継ぐ。lib/fetchState.mjs)。
-  const previousRaw = await readSheetAsObjects(sheetId, RAW_DATA_SHEET).catch(() => []);
+  // 読み込みに失敗した時に、空として続けない(以前は .catch(() => []) で空として進み、安全装置が働かないまま、取得できた分だけで
+  // RawDataを上書きしていた)。失敗したら、この実行を止める。
+  const previousRaw = await readSheetAsObjects(sheetId, RAW_DATA_SHEET);
   const rawRows = await collectAll(targets, { existingRaw: previousRaw });
 
   const eventMaster = await readEventMaster(sheetId);
@@ -366,14 +369,23 @@ async function main() {
   // 安全装置: 既存データが急に4割以上消える書き込みは、取得側の不具合
   // (ログイン切れ・サイト側ブロック等)の可能性が高いので中止する。
   // 意図した大幅削減のときだけ FORCE_WRITE=1 で実行する。
-  if (existingRaw.length >= 50 && finalRaw.length < existingRaw.length * 0.6 && process.env.FORCE_WRITE !== "1") {
+  // 判定には、書き込み直前の行数だけでなく、取得を始めた時の行数(previousRaw)も使う。別の実行がシートを書き換えている最中に
+  // 読んで、空・少ない行数に見えた場合も、止まるようにする(2026-12-02)。
+  const baselineRows = Math.max(existingRaw.length, previousRaw.length);
+  if (baselineRows >= 50 && finalRaw.length < baselineRows * 0.6 && process.env.FORCE_WRITE !== "1") {
     throw new Error(
-      `RawDataの書き込みを中止しました: 既存${existingRaw.length}行 → 新${finalRaw.length}行に急減します。取得失敗の可能性があります(意図した場合は FORCE_WRITE=1)。`
+      `RawDataの書き込みを中止しました: 既存${baselineRows}行(書き込み直前${existingRaw.length}行) → 新${finalRaw.length}行に急減します。取得失敗・別の実行との重なりの可能性があります(意図した場合は FORCE_WRITE=1)。`
     );
   }
 
   await replaceRawRows(sheetId, finalRaw);
   await replaceUnmappedRows(sheetId, finalUnmapped);
+  // 書き込みが成功したら、6時間に1回、RawData のバックアップ(別シート)を保存する。失敗しても本処理は続ける。
+  try {
+    if (await backupRawRowsIfDue(sheetId, finalRaw)) console.log("RawData のバックアップ(RawData_backup)を保存しました。");
+  } catch (err) {
+    console.warn("RawData のバックアップに失敗しました(本処理は継続):", err.message);
+  }
 
   // Summaryはfinalの全件から再集計する(EventMasterの名称変更にも追従させる)。
   const summarySource = finalRaw

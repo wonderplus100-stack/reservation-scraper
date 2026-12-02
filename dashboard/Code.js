@@ -53,6 +53,11 @@ function readObjects_(sheet) {
 function buildDashboardData_() {
   const ss = SpreadsheetApp.openById(getSheetId_());
   const rawRows = readObjects_(ss.getSheetByName(RAW_DATA_SHEET));
+  // 予約データ(RawData)が空・極端に少ない時は、「0名」と表示せず、異常として知らせる(2026-12-02: RawDataが空になり、
+  // 全てのイベントが0名と表示された)。復旧は scripts/restore-rawdata.mjs(RawData_backup から戻す)。
+  if (rawRows.length < 50) {
+    throw new Error("予約データ(RawData)が空、または極端に少ない状態です(" + rawRows.length + "行)。取得の異常の可能性があります。管理者に連絡してください(復旧: scripts/restore-rawdata.mjs)。");
+  }
   // 予約者名 → カタカナ(「名前一覧をコピー」を全員カタカナにするため)。媒体のフリガナがある予約は、そちらを優先する。
   // 表は scripts/build-name-kana.mjs が作る(NameKana シート)。
   const nameKanaSheet = ss.getSheetByName("NameKana");

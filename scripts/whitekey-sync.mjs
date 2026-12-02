@@ -166,6 +166,13 @@ async function main() {
     readPlatformEventMap(sheetId)
   ]);
 
+  // 予約データ(RawData)が空・極端に少ない時は、入力しない(取得の異常。誤った「未入力なし」の判断や、キャンセルの誤反映を避ける)。
+  if (raw.length < 50) {
+    console.error(`RawData が ${raw.length} 行しかないため、入力を止めました(scripts/restore-rawdata.mjs で復旧)。`);
+    await reportStatus(sheetId, { ok: false, rowCount: 0, message: `RawData が空または極端に少ない(${raw.length}行)ため、入力を止めました。` });
+    return;
+  }
+
   // いま実行すべき枠(夜20時 / 朝9時 / 開始1時間前 / 開始30分前 / 開始5分前)に当たるイベント
   const simulated = Boolean(arg("now")) || Boolean(forcedEvent);
   const stamps = readStamps();
