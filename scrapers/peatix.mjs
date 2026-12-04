@@ -469,6 +469,13 @@ async function loadEventMetas(page, events, maxFetch = 80) {
   return cache;
 }
 
+// 1人の参加者行に複数のチケットがまとまっている時(チケット番号が「#1, #2」のように並ぶ=1つの注文で2枚)は、その枚数。
+// 以前は枚数を数えず、「2名予約」が1名として登録されていた(12/4 新宿13:00 のヒロオカさん 2026-12-05)。1枚なら空(従来どおり)。
+function peatixQuantity(orderKey) {
+  const n = (String(orderKey || "").match(/#\d+/g) || []).length;
+  return n > 1 ? String(n) : "";
+}
+
 function ticketPrice(tickets, ticketName) {
   const norm = (t) => String(t || "").replace(/[\s　]+/g, "");
   const target = norm(ticketName);
@@ -538,6 +545,7 @@ async function scrapeAccount(account) {
           bookingKey: `peatix|${event.eventId}|${attendee.orderKey || attendee.name}`,
           bookingStatus: attendee.status,
           ticketName: attendee.ticketName,
+          quantity: peatixQuantity(attendee.orderKey),
           // 金額は、イベントのチケット設定(チケット名の横の設定金額)を優先し、無ければチケット名の「○円」。
           amount: ticketPrice(event.tickets, attendee.ticketName) || attendee.amount
         });
@@ -587,6 +595,7 @@ export async function collect(context = {}) {
         bookingKey: reservation.bookingKey,
         bookingStatus: reservation.bookingStatus,
         ticketName: reservation.ticketName,
+        quantity: reservation.quantity || "",
         amount: reservation.amount,
         obtainedAt
       });
@@ -607,6 +616,23 @@ export async function collect(context = {}) {
         rows.push(row);
       }
     }
+  }
+  // Peatixは、イベントが始まったあと、チェックインしていない「参加待ち」の人が、全員「不参加」に変わる(開催後に16件が
+  // 参加待ち→不参加になったのを確認)。実際に参加した人も含まれるため、開催前に「参加待ち」などだった人は、開催後に「不参加」に
+  // なっても、元の状態のままにする(以前は、開催後の「不参加」をキャンセルと受け取り、whitekeyの受付をキャンセルにしていた
+  // 2026-12-05)。開催前の本当のキャンセル(開催前に「不参加」になったもの)は、そのまま「不参加」。
+  const previous = new Map((context.existingRaw || []).filter((r) => r.platform === "peatix").map((r) => [r.bookingKey, r]));
+  const now = Date.now();
+  for (const row of rows) {
+    if (row.bookingStatus !== "不参加") continue;
+    const dates = [...String(row.rawEventName || "").matchAll(/(\d{1,2})月\s*(\d{1,2})日/g)];
+    const last = dates[dates.length - 1];
+    const time = String(row.eventStartTime || "").match(/(\d{1,2}):(\d{2})/);
+    if (!last) continue;
+    const started = new Date(new Date().getFullYear(), Number(last[1]) - 1, Number(last[2]), time ? Number(time[1]) : 0, time ? Number(time[2]) : 0).getTime();
+    if (started > now) continue; // まだ始まっていないイベントの「不参加」は、本当のキャンセル
+    const old = previous.get(row.bookingKey);
+    if (old && old.bookingStatus && !/不参加|キャンセル|取消|払い戻|払戻|返金/.test(old.bookingStatus)) row.bookingStatus = old.bookingStatus;
   }
   return rows;
 }
@@ -640,6 +666,7 @@ export async function collectForPeatixEvents(items) {
             bookingKey: `peatix|${eventId}|${attendee.orderKey || attendee.name}`,
             bookingStatus: attendee.status || "",
             ticketName: attendee.ticketName || "",
+            quantity: peatixQuantity(attendee.orderKey),
             amount: attendee.amount || "",
             obtainedAt
           });

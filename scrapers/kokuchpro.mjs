@@ -256,7 +256,7 @@ async function downloadReservationNames(page, eventHash, dateId) {
     console.error(`[kokuchpro診断] CSV列: ${headers.join(" / ")}`);
   }
   const cell = (row, column) => (column ? String(row[column] || "").trim() : "");
-  return rows
+  const entries = rows
     .map((row) => ({
       name: String(row[nameColumn] || "").trim(),
       bookingNo: cell(row, bookingNoColumn),
@@ -267,6 +267,17 @@ async function downloadReservationNames(page, eventHash, dateId) {
       quantity: cell(row, quantityColumn).replace(/[^\d]/g, "")
     }))
     .filter((entry) => entry.name);
+  // 1つの申込(同じ申込番号)に、複数のチケット(例: 男性早割と女性早割の2枚)がある時は、CSVでは申込番号が同じ行が並ぶ。
+  // 申込番号だけをキーにすると、2行目以降が1行目に混ざって落ち、片方(オオハラタクヤさんの男性)が入力されなかった(2026-12-05)。
+  // 2行目以降には「#2」「#3」を付けて別の予約として扱う(1行目のキーは、これまでと同じ)。
+  const seen = new Map();
+  for (const entry of entries) {
+    const base = entry.bookingNo || entry.name;
+    const n = (seen.get(base) || 0) + 1;
+    seen.set(base, n);
+    if (n > 1) entry.bookingNo = `${base}#${n}`;
+  }
+  return entries;
 }
 
 

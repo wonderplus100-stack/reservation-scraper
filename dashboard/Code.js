@@ -167,7 +167,17 @@ function buildDashboardData_() {
     const normalizedName = String(row.normalizedName || "").trim();
     // 同じ人が複数の取得元に出る場合に備え、その人が出ている取得元を全て覚える
     // (画面の「Whitekey / Wonder+ / 全体」の切り替えで、取得元の区分ごとに数え直すため)。
-    const existing = normalizedName ? group.uniqueNames.get(normalizedName) : null;
+    // 同じ名前でも、性別が違う予約(同じ人が男性・女性のチケットを買った予約など)は、別の人として数える(2026-12-05)。
+    // 性別が媒体の情報から分かる(推定でない)場合だけ分ける。
+    let personKey = normalizedName;
+    let existing = normalizedName ? group.uniqueNames.get(normalizedName) : null;
+    if (existing && existing.gender) {
+      const infoNow = personInfo_(group, row);
+      if (infoNow.gender && infoNow.gender !== existing.gender && !existing.genderGuess && !infoNow.genderGuess) {
+        personKey = `${normalizedName}|${infoNow.gender}`;
+        existing = group.uniqueNames.get(personKey);
+      }
+    }
     if (existing && existing.sources.indexOf(sourceKey) === -1) existing.sources.push(sourceKey);
     if (normalizedName && !existing) {
       const name = String(row.reservationName || "").trim();
@@ -176,7 +186,7 @@ function buildDashboardData_() {
       const katakana = katakanaOf_(name, row.readingKatakana);
       // 金額と性別(媒体のチケット名・性別欄から判断。分からない時は空)。
       // 自動入力で男女を判定する時と同じ考え方で表示する(分からなければ男性として入力される)。
-      group.uniqueNames.set(normalizedName, {
+      group.uniqueNames.set(personKey, {
         name, katakana, referrer: referrerName, source: sourceKey, sources: [sourceKey],
         bookingKeys: [String(row.bookingKey || "")], ticketCount: Math.max(Number(row.quantity) || 1, 1),
         orderNo: bookingOrderNo_(row),

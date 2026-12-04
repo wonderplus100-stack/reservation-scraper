@@ -314,7 +314,8 @@ async function main() {
         const ours = normKana(entry.people[0].sei + (/^[0-9]+$/.test(entry.people[0].mei) ? "" : entry.people[0].mei));
         const same = registrantsByParty.get(party.partycode).find((r) => {
           if (r.status !== "完了") return false;
-          if (normKana(String(r.kana).split(/[\s　]/)[0]) === sei) return true;
+          // 同じ姓でも、性別が違う受付は、夫婦・ご家族など別の人の可能性が高いため、保留にしない
+          if (normKana(String(r.kana).split(/[\s　]/)[0]) === sei && (!r.gender || r.gender === (entry.sexkbn === "2" ? "女" : "男"))) return true;
           const theirs = normKana(String(r.kana).replace(/[0-9０-９]/g, ""));
           return r.gender === (entry.sexkbn === "2" ? "女" : "男") && ours.length >= 4 && theirs.length >= 4 && editDistance(ours, theirs) <= 2;
         });
