@@ -542,7 +542,7 @@ function isDummyName_(name) {
   const text = String(name || "").normalize("NFKC").trim();
   if (!text) return false;
   // 「紹介」「紹介1」…: ムーンワルツのこくちーずの紹介用ダミー予約(lib/whitekeyRules.mjs の isDummyName と同じ。変える時は両方そろえること)
-  return DUMMY_NAME_PATTERN_.test(text) || SYMBOL_ONLY_PATTERN_.test(text) || /^紹介[0-9]*$/.test(text.replace(/\s/g, ""));
+  return DUMMY_NAME_PATTERN_.test(text) || SYMBOL_ONLY_PATTERN_.test(text) || /^(?:紹介[0-9]*|他|他社|他団体)$/.test(text.replace(/[\s★☆]/g, ""));
 }
 
 // 予約一覧から外す個人(lib/whitekeyRules.mjs の isExcludedPerson と同じ。変える時は両方そろえること)。
