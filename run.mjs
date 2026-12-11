@@ -24,7 +24,7 @@ import {
 } from "./lib/sheetsClient.mjs";
 import { resolvePostedEvents } from "./lib/postedEvents.mjs";
 import { revalidateAutoPins } from "./lib/pinRevalidate.mjs";
-import { isConsistentWithTimeVenue, matchByTimeAndVenue } from "./lib/timeVenueMatcher.mjs";
+import { betterTimeMatch, isConsistentWithTimeVenue, matchByTimeAndVenue } from "./lib/timeVenueMatcher.mjs";
 
 // 行から、時間と会場による紐づけに使う情報(月日・開始時刻・会場の文字)を取り出す。月日は、題名の最後の「○月○日」。
 function timeVenueOf(row) {
@@ -221,6 +221,7 @@ async function main() {
   }
 
   const resolved = [];
+  const timeRepins = new Map(); // 開始時刻が合う別の公式イベントに付け替えた、固定済みの紐づけ
   const unmapped = [];
   const unresolvedRaw = []; // 紐づけ未確定でもダッシュボードの「未紐づけ」画面で扱えるよう、RawDataにも残す
 
@@ -234,6 +235,14 @@ async function main() {
       let official = mapped ? officialById.get(mapped.officialEventId) : null;
       // 自動で固定した紐づけ(人が確定した manual は除く)が、あり得ない組み合わせ(恋愛・合コン系の題名・開始時刻が3時間超ずれる)なら、使わない
       if (official && mapped.source !== "manual" && !(isPlausibleMapping(row.rawEventName, official) && isConsistentWithTimeVenue(timeVenueOf(row), official))) official = null;
+      // 開始時刻が5分を超えてずれ、同じ日・会場の別の公式イベントの開始時刻がぴったり合う時は、そちらに付け替える(人が確定した manual は除く)
+      if (official && mapped.source !== "manual") {
+        const better = betterTimeMatch(timeVenueOf(row), official, officialEvents);
+        if (better) {
+          timeRepins.set(platformEventKey(row.platform, row.platformEventId), { pin: mapped, next: better });
+          official = better;
+        }
+      }
       if (official) {
         canonicalEventId = official.canonicalEventId;
         canonicalEventName = official.canonicalEventName;
@@ -246,7 +255,11 @@ async function main() {
       // EventMaster(イベント名→公式イベントの対応表)の紐づけも、あり得ない組み合わせ(恋愛・合コン系・開始時刻が3時間超ずれる・会場が違う)なら使わない
       // (2026-11-21: 100人合コンの予約者が、10:00のMorningBizに紐づいていた)。
       if (canonicalEventId && officialById.has(canonicalEventId) && !(isPlausibleMapping(row.rawEventName, officialById.get(canonicalEventId)) && isConsistentWithTimeVenue(timeVenueOf(row), officialById.get(canonicalEventId)))) canonicalEventId = null;
-      canonicalEventName = canonicalEventId ? eventMasterById.get(canonicalEventId)?.canonicalEventName : null;
+      if (canonicalEventId && officialById.has(canonicalEventId)) {
+        const better = betterTimeMatch(timeVenueOf(row), officialById.get(canonicalEventId), officialEvents);
+        if (better) canonicalEventId = better.canonicalEventId;
+      }
+      canonicalEventName = canonicalEventId ? (eventMasterById.get(canonicalEventId)?.canonicalEventName || officialById.get(canonicalEventId)?.canonicalEventName) : null;
       if (canonicalEventId && officialById.has(canonicalEventId)) {
         pinToPlatformEventMap(row, canonicalEventId, canonicalEventName);
       }
@@ -258,6 +271,7 @@ async function main() {
       let officialMatch = matchOfficialEvent(row.rawEventName, officialEvents);
       if (officialMatch && !isConsistentWithTimeVenue(timeVenueOf(row), officialMatch)) officialMatch = null;
       if (!officialMatch) officialMatch = matchByTimeAndVenue(timeVenueOf(row), officialEvents);
+      if (officialMatch) officialMatch = betterTimeMatch(timeVenueOf(row), officialMatch, officialEvents) || officialMatch;
       if (officialMatch) {
         canonicalEventId = officialMatch.canonicalEventId;
         canonicalEventName = officialMatch.canonicalEventName;
@@ -294,6 +308,13 @@ async function main() {
       canonicalEventName: canonicalEventName || row.rawEventName,
       normalizedName: normalizeName(row.reservationName)
     });
+  }
+
+  // 開始時刻が合う別の公式イベントに付け替えた、固定済み(source=auto)の紐づけは、保存し直す(人が確定した manual は変えない)
+  if (timeRepins.size > 0) {
+    const changes = [...timeRepins.values()].filter(({ pin }) => pin.source === "auto").map(({ pin, next }) => ({ platform: pin.platform, platformEventId: pin.platformEventId, officialEventId: next.canonicalEventId, officialEventName: next.canonicalEventName }));
+    const n = await repinAutoPlatformEventMapRows(sheetId, changes).catch(() => 0);
+    console.log(`開始時刻が合う公式イベントへの付け替え: ${timeRepins.size}件(紐づけを保存し直した: ${n}件)`);
   }
 
   if (newEventMasterRows.length > 0) {
