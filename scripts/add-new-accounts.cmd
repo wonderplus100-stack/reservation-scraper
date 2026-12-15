@@ -11,8 +11,11 @@ echo.
 echo === 1/2: Kokuchpro (Komu-komu / Moon Waltz): enter the email and password ===
 "C:\Program Files\nodejs\node.exe" scripts\set-account-password.mjs
 echo.
-echo === 2/2: Peatix (Komu-komu): log in in the window ===
+echo === 2/3: Peatix (Komu-komu): log in in the window ===
 "C:\Program Files\nodejs\node.exe" scripts\login-new-account.mjs peatix "こむこむ交流会"
+echo.
+echo === 3/3: Peatix (Komiya Rui = KR): log in in the window ===
+"C:\Program Files\nodejs\node.exe" scripts\login-new-account.mjs peatix "小宮留衣"
 echo.
 echo === Fetching ===
 "C:\Program Files\nodejs\node.exe" run.mjs --only=kokuchpro,peatix

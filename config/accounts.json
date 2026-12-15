@@ -1,10 +1,21 @@
 {
   "_comment": "取得するアカウントのうち、秘密ではない定義(ラベル・番号)。GitHubに載るので、専用PCにも git pull で自動で届く。パスワード・ログイン状態は含めない(PCごとに、画面で入力する: scripts/add-new-accounts.cmd)。",
   "peatix": [
-    { "label": "こむこむ交流会" }
+    {
+      "label": "こむこむ交流会"
+    },
+    {
+      "label": "小宮留衣"
+    }
   ],
   "kokuchpro": [
-    { "index": 4, "label": "こくちーずPRO(こむこむ交流会)" },
-    { "index": 5, "label": "こくちーずPRO(ムーンワルツ)" }
+    {
+      "index": 4,
+      "label": "こくちーずPRO(こむこむ交流会)"
+    },
+    {
+      "index": 5,
+      "label": "こくちーずPRO(ムーンワルツ)"
+    }
   ]
 }
