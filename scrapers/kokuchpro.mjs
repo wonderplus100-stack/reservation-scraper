@@ -251,6 +251,7 @@ async function downloadReservationNames(page, eventHash, dateId) {
   const amountColumn = findColumn(headers, ["参加費", "金額", "料金", "支払金額", "価格"]);
   const genderColumn = findColumn(headers, ["性別"]);
   const quantityColumn = findColumn(headers, ["枚数"]);
+  const bookedAtColumn = findColumn(headers, ["申込日時", "申込日"]); // 予約が入った日時(日ごとの予約数の推移用。RawDataには書かず、BookingLog に記録する)
   if (!diagnosedHeaders) {
     diagnosedHeaders = true;
     console.error(`[kokuchpro診断] CSV列: ${headers.join(" / ")}`);
@@ -264,7 +265,8 @@ async function downloadReservationNames(page, eventHash, dateId) {
       ticketName: cell(row, ticketColumn),
       amount: cell(row, amountColumn).replace(/[^\d]/g, ""),
       gender: cell(row, genderColumn),
-      quantity: cell(row, quantityColumn).replace(/[^\d]/g, "")
+      quantity: cell(row, quantityColumn).replace(/[^\d]/g, ""),
+      bookedAt: cell(row, bookedAtColumn)
     }))
     .filter((entry) => entry.name);
   // 1つの申込(同じ申込番号)に、複数のチケット(例: 男性早割と女性早割の2枚)がある時は、CSVでは申込番号が同じ行が並ぶ。
@@ -370,7 +372,8 @@ async function scrapeAccount(account) {
           ticketName: entry.ticketName,
           amount: entry.amount,
           genderHint: entry.gender,
-          quantity: entry.quantity
+          quantity: entry.quantity,
+          bookedAt: entry.bookedAt || ""
         });
       }
     });
@@ -437,6 +440,7 @@ export async function collect(context = {}) {
         amount: reservation.amount,
         genderHint: reservation.genderHint,
         quantity: reservation.quantity,
+        bookedAt: reservation.bookedAt || "",
         obtainedAt
       });
     }
@@ -475,6 +479,7 @@ export async function collectForPlatformEventIds(platformEventIds) {
             amount: entry.amount,
             genderHint: entry.gender,
             quantity: entry.quantity,
+            bookedAt: entry.bookedAt || "",
             obtainedAt
           });
         }

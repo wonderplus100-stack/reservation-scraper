@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Wonder+ 予約数の推移</title>
+</head>
+<body>
+<script>
+// google.script.run 互換層: 画面コードはそのまま、Apps Script の JSON API (fetch) を呼ぶ。
+// 共有キーは共有URLの #k=... で受け取り、ブラウザに保存する(ページのソースには含めない)。
+(function () {
+  const API_URL = "https://script.google.com/macros/s/AKfycbxvJXhziKrF_0lLN7_-K_7DylYwSfRyU7uB2Px-CnBsNHPUTmceWr2UtM1coC97QuM/exec";
+  const WRITE_FUNCTIONS = ["linkEvent", "requestPeatixUpdate", "requestUpdate"];
+  const hashKey = new URLSearchParams(location.hash.slice(1)).get("k");
+  try { if (hashKey) localStorage.setItem("wpdash_key", hashKey); } catch (e) {}
+  // 鍵(#k=...)はURLに残す。消すと、アドレスバーからURLをコピーして別のPCで開いた時に鍵が無く、
+  // 一覧が空のままになる(2026-11-14 報告)。#以降はサーバーに送られない。
+  let key = hashKey || "";
+  try { key = key || localStorage.getItem("wpdash_key") || ""; } catch (e) {}
+  if (key && !hashKey) { try { history.replaceState(null, "", location.pathname + location.search + "#k=" + encodeURIComponent(key)); } catch (e) {} }
+
+  async function call(fn, args) {
+    if (!key) throw new Error("このURLには鍵がありません。鍵つきの共有URL(…/#k=〜)で開いてください。");
+    let res;
+    if (WRITE_FUNCTIONS.includes(fn)) {
+      // text/plain にすると事前確認(プリフライト)なしで送れる。
+      res = await fetch(API_URL, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify({ fn, args, key }) });
+    } else {
+      res = await fetch(API_URL + "?api=" + encodeURIComponent(fn) + "&args=" + encodeURIComponent(JSON.stringify(args)) + "&key=" + encodeURIComponent(key));
+    }
+    const json = await res.json();
+    if (json.error) throw new Error(json.message || "サーバーエラー");
+    return json.result;
+  }
+
+  function chain(onSuccess, onFailure) {
+    return new Proxy({}, {
+      get(_, name) {
+        if (name === "withSuccessHandler") return (fn) => chain(fn, onFailure);
+        if (name === "withFailureHandler") return (fn) => chain(onSuccess, fn);
+        return (...args) => {
+          call(name, args).then((result) => (onSuccess || (() => {}))(result)).catch((err) => (onFailure || (() => {}))(err));
+        };
+      }
+    });
+  }
+  window.google = { script: { run: chain(null, null) } };
+})();
+</script>
+
+<style>
+  :root { color-scheme: light; }
+  html { background: #f5f6f8; }
+  body { font-family: "Hiragino Sans", "Yu Gothic", sans-serif; margin: 0 auto; padding: 16px; max-width: 980px; box-sizing: border-box; background: #f5f6f8; color: #1f2430; }
+  h1 { font-size: 18px; margin: 0 0 4px; }
+  h2 { font-size: 14px; margin: 0 0 10px; color: #101828; }
+  .sub { font-size: 12px; color: #667085; margin-bottom: 14px; line-height: 1.6; }
+  .sub a { color: #175cd3; }
+  .card { background: #fff; border: 1px solid #e4e7ec; border-radius: 12px; padding: 14px 16px; margin-bottom: 14px; }
+  .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-bottom: 14px; }
+  .kpi { background: #fff; border: 1px solid #e4e7ec; border-radius: 12px; padding: 12px 14px; }
+  .kpi .v { font-size: 26px; font-weight: 800; color: #175cd3; line-height: 1.2; }
+  .kpi .l { font-size: 12px; color: #667085; margin-top: 2px; }
+  .controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px; }
+  .seg { display: inline-flex; border: 1px solid #d0d5dd; border-radius: 8px; overflow: hidden; }
+  .seg button { border: none; background: #fff; padding: 6px 12px; font-size: 13px; cursor: pointer; font-family: inherit; color: #344054; }
+  .seg button + button { border-left: 1px solid #d0d5dd; }
+  .seg button.on { background: #175cd3; color: #fff; font-weight: 700; }
+  .legend { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 8px 0 4px; font-size: 12px; }
+  .legend label { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; user-select: none; }
+  .legend .sw { width: 11px; height: 11px; border-radius: 3px; display: inline-block; }
+  .legend label.off { opacity: 0.4; }
+  svg text { font-family: inherit; }
+  table { border-collapse: collapse; width: 100%; font-size: 13px; }
+  th, td { padding: 8px 8px; border-bottom: 1px solid #eef0f4; text-align: right; white-space: nowrap; }
+  th:first-child, td:first-child { text-align: left; white-space: normal; }
+  th { font-size: 12px; color: #667085; font-weight: 600; }
+  tr.total td { font-weight: 800; background: #f8fafc; }
+  .note { font-size: 12px; color: #667085; line-height: 1.7; }
+  .err { background: #fef3f2; border: 1px solid #fecdca; color: #b42318; border-radius: 10px; padding: 12px 14px; font-size: 13px; }
+  .scroll { overflow-x: auto; }
+  .tip { position: fixed; pointer-events: none; background: #101828; color: #fff; font-size: 12px; padding: 7px 10px; border-radius: 8px; z-index: 50; display: none; line-height: 1.6; max-width: 260px; }
+</style>
+
+<h1>予約数の推移</h1>
+<div class="sub">
+  各媒体の予約が毎日どれぐらい増えているか、予約総数がどうなっているかを表示します。
+  <a href="./" id="backLink">← 集客状況ダッシュボードへ</a><br>
+  <span id="updated">読み込み中…</span>
+</div>
+<div id="error"></div>
+
+<div id="app" style="display:none">
+  <div class="kpis" id="kpis"></div>
+
+  <div class="card">
+    <div class="controls">
+      <div class="seg" id="rangeSeg"></div>
+      <div class="seg" id="unitSeg"></div>
+    </div>
+    <div class="legend" id="legend"></div>
+  </div>
+
+  <div class="card">
+    <h2>日ごとの新規予約</h2>
+    <div id="barChart"></div>
+  </div>
+
+  <div class="card">
+    <h2>予約総数の推移(累計)</h2>
+    <div id="lineChart"></div>
+    <div class="note" id="lineNote"></div>
+  </div>
+
+  <div class="card">
+    <h2>媒体ごとの内訳</h2>
+    <div class="scroll"><table id="table"></table></div>
+  </div>
+
+  <div class="card note" id="notes"></div>
+</div>
+<div class="tip" id="tip"></div>
+
+<script>
+(function () {
+  // 色は、媒体ごとに固定(切り替えても同じ色)。
+  var PALETTE = ["#175cd3", "#f79009", "#12b76a", "#d92d20", "#7a5af8", "#06aed4", "#c11574", "#667085", "#ee46bc", "#84cc16", "#0e9384", "#b54708", "#2e90fa", "#a15c07"];
+  var state = { range: 30, unit: "p", hidden: {}, data: null };
+  var el = function (id) { return document.getElementById(id); };
+  var fmt = function (n) { return Number(n || 0).toLocaleString("ja-JP"); };
+  var md = function (iso) { return Number(iso.slice(5, 7)) + "/" + Number(iso.slice(8, 10)); };
+
+  function seg(id, items, current, onPick) {
+    var box = el(id); box.innerHTML = "";
+    items.forEach(function (it) {
+      var b = document.createElement("button");
+      b.textContent = it.label; b.className = it.value === current ? "on" : "";
+      b.onclick = function () { onPick(it.value); };
+      box.appendChild(b);
+    });
+  }
+
+  function visibleGroups() { return state.data.groups.filter(function (g) { return !state.hidden[g.key]; }); }
+  function val(cell) { return cell ? (state.unit === "p" ? cell.p : cell.n) : 0; }
+  function datesInRange() { var d = state.data.dates; return d.slice(Math.max(0, d.length - state.range)); }
+  function groupColor(g) { return PALETTE[state.data.groups.indexOf(g) % PALETTE.length]; }
+
+  function renderControls() {
+    seg("rangeSeg", [{ label: "14日", value: 14 }, { label: "30日", value: 30 }, { label: "90日", value: 90 }], state.range, function (v) { state.range = v; render(); });
+    seg("unitSeg", [{ label: "人数", value: "p" }, { label: "件数(申込)", value: "n" }], state.unit, function (v) { state.unit = v; render(); });
+    var lg = el("legend"); lg.innerHTML = "";
+    state.data.groups.forEach(function (g) {
+      var l = document.createElement("label"); l.className = state.hidden[g.key] ? "off" : "";
+      l.innerHTML = '<input type="checkbox" ' + (state.hidden[g.key] ? "" : "checked") + ' style="display:none"><span class="sw" style="background:' + groupColor(g) + '"></span>' + g.label;
+      l.onclick = function (e) { e.preventDefault(); state.hidden[g.key] = !state.hidden[g.key]; render(); };
+      lg.appendChild(l);
+    });
+  }
+
+  function sumOver(g, dates) { var t = 0; dates.forEach(function (d) { t += val(g.byDay[d]); }); return t; }
+
+  function renderKpis() {
+    var d = state.data, gs = visibleGroups();
+    var today = d.today, yesterday = d.dates[d.dates.length - 2];
+    var last7 = d.dates.slice(-7);
+    var act = 0, tdy = 0, w7 = 0;
+    gs.forEach(function (g) { act += state.unit === "p" ? g.activePeople : g.activeBookings; tdy += val(g.byDay[today]); w7 += sumOver(g, last7); });
+    var u = state.unit === "p" ? "人" : "件";
+    el("kpis").innerHTML =
+      '<div class="kpi"><div class="v">' + fmt(act) + '<span style="font-size:14px"> ' + u + '</span></div><div class="l">予約総数(キャンセル除く)</div></div>' +
+      '<div class="kpi"><div class="v">' + fmt(tdy) + '<span style="font-size:14px"> ' + u + '</span></div><div class="l">今日の新規</div></div>' +
+      '<div class="kpi"><div class="v">' + fmt(w7) + '<span style="font-size:14px"> ' + u + '</span></div><div class="l">直近7日の新規</div></div>' +
+      '<div class="kpi"><div class="v">' + fmt(Math.round(w7 / 7 * 10) / 10) + '<span style="font-size:14px"> ' + u + '/日</span></div><div class="l">直近7日の1日平均</div></div>';
+    void yesterday;
+  }
+
+  var tip = el("tip");
+  function showTip(e, html) { tip.innerHTML = html; tip.style.display = "block"; tip.style.left = Math.min(e.clientX + 12, window.innerWidth - 270) + "px"; tip.style.top = (e.clientY + 14) + "px"; }
+  function hideTip() { tip.style.display = "none"; }
+
+  function niceMax(v) { if (v <= 5) return 5; var p = Math.pow(10, Math.floor(Math.log10(v))); var m = Math.ceil(v / p); return (m <= 1 ? 1 : m <= 2 ? 2 : m <= 5 ? 5 : 10) * p; }
+
+  function renderBars() {
+    var dates = datesInRange(), gs = visibleGroups();
+    var W = 920, H = 280, L = 40, R = 8, T = 10, B = 28;
+    var totals = dates.map(function (d) { var t = 0; gs.forEach(function (g) { t += val(g.byDay[d]); }); return t; });
+    var max = niceMax(Math.max.apply(null, totals.concat([1])));
+    var bw = (W - L - R) / dates.length;
+    var svg = '<svg viewBox="0 0 ' + W + " " + H + '" width="100%" role="img" aria-label="日ごとの新規予約">';
+    for (var i = 0; i <= 4; i++) {
+      var y = T + (H - T - B) * (1 - i / 4);
+      svg += '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + y + '" y2="' + y + '" stroke="#eef0f4"/><text x="' + (L - 6) + '" y="' + (y + 4) + '" font-size="11" fill="#667085" text-anchor="end">' + fmt(Math.round(max * i / 4)) + "</text>";
+    }
+    dates.forEach(function (d, idx) {
+      var x = L + idx * bw + bw * 0.15, w = bw * 0.7, yBase = H - B;
+      gs.forEach(function (g) {
+        var v = val(g.byDay[d]); if (!v) return;
+        var h = (H - T - B) * v / max; yBase -= h;
+        svg += '<rect x="' + x + '" y="' + yBase + '" width="' + w + '" height="' + h + '" fill="' + groupColor(g) + '" rx="1.5"/>';
+      });
+      var step = dates.length > 45 ? 7 : dates.length > 20 ? 3 : 1;
+      if ((dates.length - 1 - idx) % step === 0) svg += '<text x="' + (x + w / 2) + '" y="' + (H - 10) + '" font-size="10.5" fill="#667085" text-anchor="middle">' + md(d) + "</text>";
+      svg += '<rect class="hit" data-i="' + idx + '" x="' + (L + idx * bw) + '" y="' + T + '" width="' + bw + '" height="' + (H - T - B) + '" fill="transparent"/>';
+    });
+    svg += "</svg>";
+    el("barChart").innerHTML = svg;
+    Array.prototype.forEach.call(el("barChart").querySelectorAll(".hit"), function (r) {
+      r.addEventListener("mousemove", function (e) {
+        var d = dates[Number(r.getAttribute("data-i"))], lines = ["<b>" + md(d) + "</b>"], tot = 0;
+        gs.forEach(function (g) { var v = val(g.byDay[d]); if (v) { tot += v; lines.push('<span style="color:' + groupColor(g) + '">■</span> ' + g.label + ": " + fmt(v)); } });
+        lines.push("合計: " + fmt(tot));
+        showTip(e, lines.join("<br>"));
+      });
+      r.addEventListener("mouseleave", hideTip);
+    });
+  }
+
+  function renderLine() {
+    var d = state.data, dates = datesInRange(), gs = visibleGroups();
+    // 累計 = 「記録開始前(またはグラフの期間より前)の予約」+ 期間内の新規の積み上げ。キャンセルは日付が分からないので引かない。
+    var before = 0; gs.forEach(function (g) { before += state.unit === "p" ? g.before.p : g.before.n; });
+    var firstIdx = d.dates.indexOf(dates[0]);
+    d.dates.slice(0, firstIdx).forEach(function (x) { gs.forEach(function (g) { before += val(g.byDay[x]); }); });
+    var cum = [], run = before;
+    dates.forEach(function (x) { gs.forEach(function (g) { run += val(g.byDay[x]); }); cum.push(run); });
+    var W = 920, H = 240, L = 48, R = 8, T = 10, B = 28;
+    var lo = Math.min.apply(null, cum.concat([before])), hi = Math.max.apply(null, cum.concat([before]));
+    var span = Math.max(hi - lo, 5), max = hi + span * 0.1, min = Math.max(0, lo - span * 0.1);
+    var px = function (i) { return L + (W - L - R) * (dates.length === 1 ? 0.5 : i / (dates.length - 1)); };
+    var py = function (v) { return T + (H - T - B) * (1 - (v - min) / (max - min || 1)); };
+    var svg = '<svg viewBox="0 0 ' + W + " " + H + '" width="100%" role="img" aria-label="予約総数の推移">';
+    for (var i = 0; i <= 4; i++) {
+      var v = min + (max - min) * i / 4, y = py(v);
+      svg += '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + y + '" y2="' + y + '" stroke="#eef0f4"/><text x="' + (L - 6) + '" y="' + (y + 4) + '" font-size="11" fill="#667085" text-anchor="end">' + fmt(Math.round(v)) + "</text>";
+    }
+    var pts = cum.map(function (v, i) { return px(i) + "," + py(v); }).join(" ");
+    svg += '<polyline points="' + pts + '" fill="none" stroke="#175cd3" stroke-width="2.4" stroke-linejoin="round"/>';
+    var step = dates.length > 45 ? 7 : dates.length > 20 ? 3 : 1;
+    dates.forEach(function (x, i) {
+      if ((dates.length - 1 - i) % step === 0) svg += '<text x="' + px(i) + '" y="' + (H - 10) + '" font-size="10.5" fill="#667085" text-anchor="middle">' + md(x) + "</text>";
+      svg += '<circle cx="' + px(i) + '" cy="' + py(cum[i]) + '" r="' + (dates.length > 45 ? 0 : 2.6) + '" fill="#175cd3"/>';
+      svg += '<rect class="hit" data-i="' + i + '" x="' + (px(i) - 8) + '" y="' + T + '" width="16" height="' + (H - T - B) + '" fill="transparent"/>';
+    });
+    svg += "</svg>";
+    el("lineChart").innerHTML = svg;
+    Array.prototype.forEach.call(el("lineChart").querySelectorAll(".hit"), function (r) {
+      r.addEventListener("mousemove", function (e) { var i = Number(r.getAttribute("data-i")); showTip(e, "<b>" + md(dates[i]) + "</b><br>累計 " + fmt(cum[i]) + (i ? "<br>前日比 +" + fmt(cum[i] - cum[i - 1]) : "")); });
+      r.addEventListener("mouseleave", hideTip);
+    });
+    el("lineNote").textContent = "※ 累計は「記録開始前から有った予約 + 日ごとの新規の積み上げ」です。キャンセルは日付が分からないため引いていません(キャンセルを除いた現在の総数は上の表・数字を見てください)。";
+  }
+
+  function renderTable() {
+    var d = state.data, gs = visibleGroups(), last7 = d.dates.slice(-7), last30 = d.dates.slice(-30);
+    var u = state.unit === "p" ? "人" : "件";
+    var rows = '<tr><th>媒体</th><th>予約総数(' + u + ')</th><th>今日</th><th>昨日</th><th>直近7日</th><th>直近30日</th></tr>';
+    var T = { act: 0, t: 0, y: 0, w: 0, m: 0 };
+    gs.forEach(function (g) {
+      var act = state.unit === "p" ? g.activePeople : g.activeBookings;
+      var t = val(g.byDay[d.today]), y = val(g.byDay[d.dates[d.dates.length - 2]]), w = sumOver(g, last7), m = sumOver(g, last30);
+      T.act += act; T.t += t; T.y += y; T.w += w; T.m += m;
+      rows += '<tr><td><span class="sw" style="display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px;background:' + groupColor(g) + '"></span>' + g.label + "</td><td>" + fmt(act) + "</td><td>" + fmt(t) + "</td><td>" + fmt(y) + "</td><td>" + fmt(w) + "</td><td>" + fmt(m) + "</td></tr>";
+    });
+    rows += '<tr class="total"><td>合計</td><td>' + fmt(T.act) + "</td><td>" + fmt(T.t) + "</td><td>" + fmt(T.y) + "</td><td>" + fmt(T.w) + "</td><td>" + fmt(T.m) + "</td></tr>";
+    el("table").innerHTML = rows;
+  }
+
+  function renderNotes() {
+    var d = state.data, withB = 0, all = 0;
+    d.groups.forEach(function (g) { withB += g.withBookedAt; all += g.totalBookings; });
+    el("notes").innerHTML =
+      "<b>見方</b><br>" +
+      "・「新規」は、予約が入った日(媒体が日時を教えてくれる場合)、分からない媒体は、このシステムが初めて見つけた日に数えます。<br>" +
+      "・予約の記録は " + (d.trackingStart ? md(d.trackingStart) + " から" : "これから") + "始めました。それ以前から有った予約は「記録開始前」にまとめ、日ごとの新規には出ません(予約総数には含まれます)。<br>" +
+      "・予約が入った日時が分かっている予約: " + fmt(withB) + " / " + fmt(all) + " 件(こくちーず等。取得のたびに少しずつ増えます)。<br>" +
+      "・ダミー予約(他団体・確認用など)と、キャンセル・払い戻し・Peatixの不参加は、予約総数に含めません。";
+  }
+
+  function render() { renderControls(); renderKpis(); renderBars(); renderLine(); renderTable(); renderNotes(); }
+
+  function load() {
+    google.script.run
+      .withSuccessHandler(function (res) {
+        if (!res || res.ok === false) { el("error").innerHTML = '<div class="err">' + ((res && res.message) || "データを取得できませんでした") + "</div>"; el("updated").textContent = ""; return; }
+        state.data = res; el("app").style.display = "block";
+        var t = new Date(res.generatedAt);
+        el("updated").textContent = "更新: " + t.toLocaleString("ja-JP") + "(5分ごとに自動更新)";
+        render();
+      })
+      .withFailureHandler(function (err) { el("error").innerHTML = '<div class="err">' + (err && err.message ? err.message : err) + "</div>"; el("updated").textContent = ""; })
+      .fetchTrendData(90);
+  }
+  // 共有キー(#k=…)をそのまま引き継いで、ダッシュボードに戻る。
+  el("backLink").href = "./" + location.hash;
+  load();
+  setInterval(load, 5 * 60 * 1000);
+})();
+</script>
+
+</body>
+</html>

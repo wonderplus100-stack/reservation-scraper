@@ -1011,6 +1011,7 @@ function doGet(e) {
 // 配信し、データだけをここから取得する。氏名を含むので、スプレッドシートの「Config」シートの
 // dashboardKey(B列)と一致する共有キーが無い要求は拒否する(キーは共有URLの #k= に入れる)。
 const API_FUNCTIONS_ = {
+  fetchTrendData: fetchTrendData,
   fetchDashboardData: fetchDashboardData,
   fetchDashboardDataFresh: fetchDashboardDataFresh,
   fetchUpdateStatus: fetchUpdateStatus,
@@ -1119,3 +1120,78 @@ function fetchDashboardData() {
   }
 }
 
+
+// ---- 予約数の推移(別ページ trend.html 用) ----
+// 取得のたびに BookingLog シート(lib/bookingLog.mjs)に、予約1件ごとの「初めて見つけた日時(firstSeenAt)」と、
+// 媒体が教えてくれる「予約が入った日時(bookedAt。こくちーずの申込日時など)」を記録している。
+// 日ごとの新規は、bookedAt があればその日、無ければ firstSeenAt の日に数える。記録を始める前から有った予約(firstSeenAt が空で
+// bookedAt も無いもの)は「記録開始前」にまとめる。
+const BOOKING_LOG_SHEET_ = "BookingLog";
+
+// 取得元(媒体+アカウント)を、画面に出すグループにまとめる。
+function trendGroupOf_(platform, account) {
+  const acc = String(account || "");
+  if (platform === "peatix") {
+    if (/jua/i.test(acc)) return { key: "peatix_jua", label: "Peatix(Jua Party)", order: 2 };
+    if (/こむこむ/.test(acc)) return { key: "peatix_komukomu", label: "Peatix(こむこむ交流会 NY)", order: 3 };
+    if (/小宮留衣/.test(acc)) return { key: "peatix_kr", label: "Peatix(小宮留衣 KR)", order: 4 };
+    return { key: "peatix_wp", label: "Peatix(Wonder+)", order: 1 };
+  }
+  if (platform === "kokuchpro") {
+    if (/enjoy/i.test(acc)) return { key: "kokuchpro_ej", label: "こくちーず(Enjoy Japan)", order: 13 };
+    if (/whitekey/i.test(acc)) return { key: "kokuchpro_wk", label: "こくちーず(Whitekey)", order: 12 };
+    if (/こむこむ/.test(acc)) return { key: "kokuchpro_komukomu", label: "こくちーず(こむこむ交流会)", order: 14 };
+    if (/ムーンワルツ/.test(acc)) return { key: "kokuchpro_mw", label: "こくちーず(ムーンワルツ)", order: 15 };
+    return { key: "kokuchpro_wp", label: "こくちーず(Wonder+)", order: 11 };
+  }
+  if (platform === "googleForms") {
+    if (/LP/.test(acc)) return { key: "lp", label: "LP予約(LP予約一覧)", order: 21 };
+    return { key: "forms", label: "Googleフォーム(" + (acc || "フォーム") + ")", order: 22 };
+  }
+  if (platform === "evemado") return { key: "evemado", label: "EVEMADO", order: 31 };
+  if (platform === "wpBookings") return { key: "official", label: "公式サイト予約", order: 32 };
+  return { key: platform || "other", label: platform || "その他", order: 90 };
+}
+
+function ymdJst_(value) {
+  // ISO文字列(+09:00 / Z)または Date を、日本時間の yyyy-MM-dd にする。読めなければ ""。
+  if (!value) return "";
+  const d = value instanceof Date ? value : new Date(String(value));
+  if (isNaN(d.getTime())) return "";
+  return Utilities.formatDate(d, "Asia/Tokyo", "yyyy-MM-dd");
+}
+
+// days: 直近何日分を返すか(既定90日)。
+function fetchTrendData(days) {
+  const span = Math.min(Math.max(Number(days) || 90, 7), 400);
+  const ss = SpreadsheetApp.openById(getSheetId_());
+  const sheet = ss.getSheetByName(BOOKING_LOG_SHEET_);
+  if (!sheet) return { ok: false, message: "BookingLog シートがまだありません(取得を1回実行すると作られます)" };
+  const rows = readObjects_(sheet);
+  const today = ymdJst_(new Date());
+  const startDate = ymdJst_(new Date(Date.now() - (span - 1) * 86400000));
+  const groups = {}; // key -> { key,label,order, activeBookings, activePeople, totalBookings, totalPeople, byDay:{date:{n,p,c}}, before:{n,p}, trackedBookedAt }
+  let trackingStart = "";
+  rows.forEach(function (r) {
+    const g = trendGroupOf_(r.platform, r.account);
+    const item = groups[g.key] || (groups[g.key] = { key: g.key, label: g.label, order: g.order, activeBookings: 0, activePeople: 0, totalBookings: 0, totalPeople: 0, byDay: {}, before: { n: 0, p: 0, c: 0 }, withBookedAt: 0 });
+    const people = Math.max(Number(r.people) || 1, 1);
+    const cancelled = INACTIVE_STATUS_.test(String(r.status || ""));
+    item.totalBookings += 1;
+    item.totalPeople += people;
+    if (!cancelled) { item.activeBookings += 1; item.activePeople += people; }
+    const booked = ymdJst_(r.bookedAt);
+    const seen = ymdJst_(r.firstSeenAt);
+    if (seen && (!trackingStart || seen < trackingStart)) trackingStart = seen;
+    const day = booked || seen;
+    if (booked) item.withBookedAt += 1;
+    if (!day) { item.before.n += 1; item.before.p += people; if (cancelled) item.before.c += 1; return; }
+    if (day < startDate) { item.before.n += 1; item.before.p += people; if (cancelled) item.before.c += 1; return; }
+    const cell = item.byDay[day] || (item.byDay[day] = { n: 0, p: 0, c: 0 });
+    cell.n += 1; cell.p += people; if (cancelled) cell.c += 1;
+  });
+  const dates = [];
+  for (let t = Date.parse(startDate + "T00:00:00+09:00"); ymdJst_(new Date(t)) <= today; t += 86400000) dates.push(ymdJst_(new Date(t)));
+  const list = Object.keys(groups).map(function (k) { return groups[k]; }).sort(function (a, b) { return a.order - b.order; });
+  return { ok: true, generatedAt: new Date().toISOString(), today: today, dates: dates, trackingStart: trackingStart, groups: list };
+}

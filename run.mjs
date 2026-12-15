@@ -24,6 +24,7 @@ import {
 } from "./lib/sheetsClient.mjs";
 import { resolvePostedEvents } from "./lib/postedEvents.mjs";
 import { revalidateAutoPins } from "./lib/pinRevalidate.mjs";
+import { updateBookingLog } from "./lib/bookingLog.mjs";
 import { betterTimeMatch, isConsistentWithTimeVenue, matchByTimeAndVenue } from "./lib/timeVenueMatcher.mjs";
 
 // 行から、時間と会場による紐づけに使う情報(月日・開始時刻・会場の文字)を取り出す。月日は、題名の最後の「○月○日」。
@@ -401,6 +402,13 @@ async function main() {
 
   await replaceRawRows(sheetId, finalRaw);
   await replaceUnmappedRows(sheetId, finalUnmapped);
+  // 「予約が毎日どれぐらい増えているか」の記録(BookingLog)を更新する。失敗しても本処理は続ける。
+  try {
+    const log = await updateBookingLog(sheetId, finalRaw);
+    console.log(`BookingLog: 全${log.total}件(今回の新規 ${log.added}件${log.first ? "。初回のため、既存の予約は「記録開始前」として登録" : ""})`);
+  } catch (err) {
+    console.warn("BookingLog の更新に失敗しました(本処理は継続):", err.message);
+  }
   // 書き込みが成功したら、6時間に1回、RawData のバックアップ(別シート)を保存する。失敗しても本処理は続ける。
   try {
     if (await backupRawRowsIfDue(sheetId, finalRaw)) console.log("RawData のバックアップ(RawData_backup)を保存しました。");

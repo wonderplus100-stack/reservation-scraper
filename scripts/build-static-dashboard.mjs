@@ -92,3 +92,26 @@ const out = path.resolve("docs", "index.html");
 fs.mkdirSync(path.dirname(out), { recursive: true });
 fs.writeFileSync(out, html);
 console.log(`作成しました: ${out} (元: ${source})`);
+
+// 予約数の推移ページ(docs/trend.html)。同じ互換層(共有キー・API呼び出し)を使う。元は dashboard/Trend.html。
+const trendCandidates = ["dashboard/Trend.html", "../wonder-plus-reservation-dashboard/Trend.html"];
+const trendSource = trendCandidates.find((p) => fs.existsSync(p));
+if (trendSource) {
+  const trendHtml = `<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Wonder+ 予約数の推移</title>
+</head>
+<body>
+${shim}
+${fs.readFileSync(trendSource, "utf8")}
+</body>
+</html>
+`;
+  const trendOut = path.resolve("docs", "trend.html");
+  fs.writeFileSync(trendOut, trendHtml);
+  console.log(`作成しました: ${trendOut} (元: ${trendSource})`);
+}

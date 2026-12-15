@@ -354,6 +354,7 @@ async function scrapeEventAttendees(page, eventId) {
           const ticketColumn = findColumn(headers, ["チケット名"]);
           const statusColumn = findColumn(headers, ["ステータス"]);
           const orderColumn = findColumn(headers, ["注文番号"]);
+          const bookedAtColumn = findColumn(headers, ["購入日時", "申込日時", "注文日時", "購入日", "申込日"]); // 予約が入った日時(あれば。日ごとの推移用)
           const ticketNoColumn = findColumn(headers, ["チケット番号"]);
           const cell = (row, column) => (column ? String(row[column] || "").trim() : "");
           return rows
@@ -363,6 +364,7 @@ async function scrapeEventAttendees(page, eventId) {
               ticketName: cell(row, ticketColumn),
               amount: (cell(row, ticketColumn).match(/([\d,]+)\s*円/) || [])[1]?.replace(/,/g, "") || "",
               status: cell(row, statusColumn),
+              bookedAt: cell(row, bookedAtColumn),
               orderKey: [cell(row, orderColumn), cell(row, ticketNoColumn)].filter(Boolean).join("-")
             }))
             .filter((r) => r.name);
@@ -544,6 +546,7 @@ async function scrapeAccount(account) {
           readingKatakana: attendee.readingKatakana,
           bookingKey: `peatix|${event.eventId}|${attendee.orderKey || attendee.name}`,
           bookingStatus: attendee.status,
+          bookedAt: attendee.bookedAt || "",
           ticketName: attendee.ticketName,
           quantity: peatixQuantity(attendee.orderKey),
           // 金額は、イベントのチケット設定(チケット名の横の設定金額)を優先し、無ければチケット名の「○円」。
@@ -594,6 +597,7 @@ export async function collect(context = {}) {
         readingKatakana: reservation.readingKatakana || "",
         bookingKey: reservation.bookingKey,
         bookingStatus: reservation.bookingStatus,
+        bookedAt: reservation.bookedAt || "",
         ticketName: reservation.ticketName,
         quantity: reservation.quantity || "",
         amount: reservation.amount,
@@ -665,6 +669,7 @@ export async function collectForPeatixEvents(items) {
             readingKatakana: attendee.readingKatakana || "",
             bookingKey: `peatix|${eventId}|${attendee.orderKey || attendee.name}`,
             bookingStatus: attendee.status || "",
+            bookedAt: attendee.bookedAt || "",
             ticketName: attendee.ticketName || "",
             quantity: peatixQuantity(attendee.orderKey),
             amount: attendee.amount || "",
