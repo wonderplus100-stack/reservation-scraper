@@ -1134,7 +1134,7 @@ function trendGroupOf_(platform, account) {
   if (platform === "peatix") {
     if (/jua/i.test(acc)) return { key: "peatix_jua", label: "Peatix(Jua Party)", order: 2 };
     if (/こむこむ/.test(acc)) return { key: "peatix_komukomu", label: "Peatix(こむこむ交流会 NY)", order: 3 };
-    if (/小宮留衣/.test(acc)) return { key: "peatix_kr", label: "Peatix(小宮留衣 KR)", order: 4 };
+    if (/小宮留[衣依]/.test(acc)) return { key: "peatix_kr", label: "Peatix(小宮留衣 KR)", order: 4 };
     return { key: "peatix_wp", label: "Peatix(Wonder+)", order: 1 };
   }
   if (platform === "kokuchpro") {
@@ -1146,7 +1146,7 @@ function trendGroupOf_(platform, account) {
   }
   if (platform === "googleForms") {
     if (/LP/.test(acc)) return { key: "lp", label: "LP予約(LP予約一覧)", order: 21 };
-    return { key: "forms", label: "Googleフォーム(" + (acc || "フォーム") + ")", order: 22 };
+    return { key: "forms", label: "Googleフォーム(申込フォーム)", order: 22 };
   }
   if (platform === "evemado") return { key: "evemado", label: "EVEMADO", order: 31 };
   if (platform === "wpBookings") return { key: "official", label: "公式サイト予約", order: 32 };

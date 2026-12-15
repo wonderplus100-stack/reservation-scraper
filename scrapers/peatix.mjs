@@ -1,7 +1,7 @@
 import { reportSource } from "../lib/sourceStatus.mjs";
 import fs from "node:fs";
 import path from "node:path";
-import { readAccountConfig } from "../lib/accountConfig.mjs";
+import { readAccountConfig, canonicalAccountLabel } from "../lib/accountConfig.mjs";
 import { readFile } from "node:fs/promises";
 import { chromium } from "playwright";
 import { withBrowser, storageStatePath, launchProfileContext } from "../lib/browser.mjs";
@@ -24,7 +24,7 @@ export function accountsFromEnv() {
   // config/accounts.json(GitHub経由で全PCに届く定義)のアカウントも対象にする。.env に書かなくても、専用PCで取得される。
   // ログイン状態(専用プロファイル)が無ければ、取得に失敗して「取得状況」に「ログイン切れ」と出る。
   for (const cfg of readAccountConfig().peatix) {
-    if (!accounts.some((a) => a.label === cfg.label)) accounts.push({ label: cfg.label });
+    if (!accounts.some((a) => canonicalAccountLabel(a.label) === canonicalAccountLabel(cfg.label))) accounts.push({ label: cfg.label });
   }
   return accounts;
 }
@@ -588,7 +588,7 @@ export async function collect(context = {}) {
     for (const reservation of reservations) {
       rows.push({
         platform: "peatix",
-        account: account.label,
+        account: canonicalAccountLabel(account.label),
         rawEventName: reservation.rawEventName,
         platformEventId: reservation.platformEventId,
         eventStartTime: reservation.eventStartTime || "",

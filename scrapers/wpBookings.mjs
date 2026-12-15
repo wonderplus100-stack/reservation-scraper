@@ -111,7 +111,9 @@ async function readAllPages(page) {
           event: text(tr, "event"),
           when: (tr.querySelector("td.column-event_when")?.textContent || "").trim(),
           customer: text(tr, "customer"),
-          attendees: text(tr, "attendees")
+          attendees: text(tr, "attendees"),
+          // 受付日(予約が入った日)。列の名前は環境で違うので、日付のように見える列を探す。
+          received: text(tr, "date") || text(tr, "received") || text(tr, "booking_date") || text(tr, "created")
         });
       }
       return { loginRequired: false, rows: out };
@@ -166,6 +168,7 @@ export async function collect() {
       };
       rows.push({
         platform: "wpBookings", account: account.label, rawEventName, reservationName, obtainedAt,
+        bookedAt: booking.received || "",
         bookingKey: `wpBookings|${booking.number || booking.id}`,
         ...detail
       });
@@ -179,6 +182,7 @@ export async function collect() {
           rawEventName,
           reservationName: `${reservationName}(同行${companion})`,
           obtainedAt,
+          bookedAt: booking.received || "",
           bookingKey: `wpBookings|${booking.number || booking.id}|c${companion}`,
           ...detail
         });

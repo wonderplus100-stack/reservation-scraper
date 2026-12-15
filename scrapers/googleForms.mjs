@@ -90,8 +90,12 @@ function extractReservations(values, { namePattern, eventPattern, referrerPatter
     throw new Error(`イベント名を組み立てる列が見つかりません: ${eventComposeColumns.join(",")}`);
   }
 
+  // 回答が入った日時(Googleフォームの標準列「タイムスタンプ」)。「予約数の推移」ページで、日ごとの新規を数えるのに使う。
+  const timestampIndex = headerRow.findIndex((header) => /^(タイムスタンプ|Timestamp|回答日時|送信日時|受付日時|申込日時)/i.test(String(header || "").trim()));
+
   const results = [];
   for (const row of dataRows) {
+    const bookedAt = timestampIndex >= 0 ? String(row[timestampIndex] || "").trim() : "";
     const reservationName = nameColumnIndexes
       .map((i) => String(row[i] || "").trim())
       .find(Boolean);
@@ -107,7 +111,7 @@ function extractReservations(values, { namePattern, eventPattern, referrerPatter
     if (composeIndexes.length > 0) {
       const rawEventName = composeEventName(composeIndexes.map((i) => String(row[i] || "").trim()));
       if (rawEventName) {
-        results.push({ reservationName, rawEventName, readingKatakana: hiraganaToKatakana(readingKana), referrerName });
+        results.push({ reservationName, rawEventName, readingKatakana: hiraganaToKatakana(readingKana), referrerName, bookedAt });
       }
       continue;
     }
@@ -120,7 +124,8 @@ function extractReservations(values, { namePattern, eventPattern, referrerPatter
         reservationName,
         rawEventName: `${header}：${value}`,
         readingKatakana: hiraganaToKatakana(readingKana),
-        referrerName
+        referrerName,
+        bookedAt
       });
     }
   }
@@ -153,6 +158,7 @@ export async function collect() {
         reservationName: reservation.reservationName,
         readingKatakana: reservation.readingKatakana,
         referrerName: reservation.referrerName,
+        bookedAt: reservation.bookedAt || "",
         obtainedAt
       });
     }
