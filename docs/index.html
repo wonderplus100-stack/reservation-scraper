@@ -318,6 +318,7 @@
   <summary><span>データを更新する</span><span class="source-summary-note" id="updateSummaryNote"></span></summary>
   <div class="update-body">
     <p class="update-receiver" id="receiverStatus">専用PCの状態を確認しています…</p>
+    <p class="update-receiver" id="standbyStatus" style="display:none"></p>
     <p class="update-help">取得に失敗・停止している取得先だけ、自動でチェックが入ります。更新済みの取得先は、取得し直したい時だけチェックしてください。</p>
     <div id="updateList"></div>
     <div class="update-actions">
@@ -1058,7 +1059,26 @@
   function renderReceiverStatus(status) {
     fetchLatestMain(() => renderReceiverStatusNow(status));
   }
+  // 予備のPC(専用PCが止まった時だけ代わりに更新を受け付ける)の状態。
+  function renderStandbyStatus(status) {
+    const el = document.getElementById("standbyStatus");
+    const beat = Date.parse(status.standbyAt || "");
+    if (!beat) { el.style.display = "none"; return; }
+    let info = {};
+    try { info = JSON.parse(status.standbyInfo || "{}"); } catch (e) {}
+    const online = Date.now() - beat <= 3 * 60000;
+    const primaryBeat = Date.parse(status.heartbeatAt || "");
+    const primaryDown = !primaryBeat || Date.now() - primaryBeat > 5 * 60000;
+    let text = online ? "予備PC: 待機中" : "予備PC: 停止中(3分以上、応答がありません)";
+    text += " / 最終応答 " + describeAge(Date.now() - beat) + (info.host ? " / " + info.host : "");
+    if (online && primaryDown) text += " — 専用PCが止まっているため、更新ボタンの依頼は予備PCが代わりに処理します。";
+    else if (online) text += " — 専用PCが動いている間は、何もしません。";
+    el.style.display = "";
+    el.className = "update-receiver " + (online ? (primaryDown ? "warn" : "on") : "off");
+    el.textContent = text;
+  }
   function renderReceiverStatusNow(status) {
+    renderStandbyStatus(status);
     const el = document.getElementById("receiverStatus");
     const beat = Date.parse(status.heartbeatAt || "");
     if (!beat) { el.className = "update-receiver off"; el.textContent = "専用PC: まだ応答の記録がありません(受付プログラムが起動していません)"; return; }
