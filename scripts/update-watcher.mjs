@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { execFile } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { SOURCE_STATUS_SHEET, readSheetAsObjects, readUpdateControl, writeUpdateControl, writeUpdateHeartbeat } from "../lib/sheetsClient.mjs";
+import { SOURCE_STATUS_SHEET, readSheetAsObjects, readUpdateControl, writeStandbyHeartbeat, writeUpdateControl, writeUpdateHeartbeat } from "../lib/sheetsClient.mjs";
 import { accountsFromEnv, ensureLoggedIn } from "../scrapers/peatix.mjs";
 
 const projectRoot = fileURLToPath(new URL("..", import.meta.url));
@@ -33,6 +33,18 @@ const LABELS = {
 };
 // 1取得先あたりの上限(run.mjs 側の上限より少し長く)
 const TIMEOUT_MS = { peatix: 65, kokuchpro: 25, wpBookings: 25, jimoty: 25, evemado: 10, googleForms: 10 };
+
+// 予備のPCとして動かす時(.env に WATCHER_STANDBY=1)。普段は何もせず「待機中」の印だけ出し、専用PCが止まっている時だけ、
+// 更新ボタンの依頼を代わりに処理する(さらに、専用PCが長く止まっていて取得結果が古い時は、自動で取得もする)。
+// 予備のPCは、Peatixのログイン画面を勝手に開かない(ログイン切れは取得状況に出るだけ)。
+const STANDBY = process.env.WATCHER_STANDBY === "1";
+const PRIMARY_STALE_MS = 5 * 60 * 1000; // 専用PCの応答がこれより古ければ「止まっている」
+const REQUEST_UNTAKEN_MS = 4 * 60 * 1000; // 依頼が、専用PCに拾われないままこれだけ経ったら代わりに処理する
+const AUTO_STALE_PRIMARY_MS = 30 * 60 * 1000; // 専用PCの応答が、これより長く無い時だけ、自動の取得を考える
+const AUTO_STALE_RESULT_MS = 3 * 60 * 60 * 1000; // 取得結果が、これより古い取得先を自動で取り直す
+const AUTO_RETRY_MS = 3 * 60 * 60 * 1000; // 自動の取り直しは、最低でもこの間隔をあける
+const AUTO_SOURCES = ["peatix", "wpBookings", "evemado", "kokuchpro", "googleForms"];
+let lastAutoAt = 0;
 
 const sheetId = process.env.SHEET_ID;
 if (!sheetId) throw new Error("環境変数 SHEET_ID が設定されていません");
@@ -78,7 +90,36 @@ async function needsRestart() {
 
 async function heartbeat() {
   const head = await shortHead();
-  await writeUpdateHeartbeat(sheetId, JSON.stringify({ host: os.hostname(), loaded: loadedHead, head, startedAt: STARTED_AT }));
+  const info = JSON.stringify({ host: os.hostname(), loaded: loadedHead, head, startedAt: STARTED_AT });
+  if (STANDBY) await writeStandbyHeartbeat(sheetId, info);
+  else await writeUpdateHeartbeat(sheetId, info);
+}
+
+// 予備のPCが代わりに動いてよいか。専用PCが止まっている時、または、依頼が専用PCに拾われないまま時間が経った時。
+function primaryDown(control) {
+  const beat = Date.parse(control.heartbeatAt || "");
+  return !beat || Date.now() - beat > PRIMARY_STALE_MS;
+}
+function requestUntaken(control) {
+  const at = Date.parse(control.requestedAt || "");
+  return !!at && Date.now() - at > REQUEST_UNTAKEN_MS;
+}
+
+// 予備のPC: 専用PCが長く止まっていて、取得結果が古い取得先があれば、自動で取り直す依頼を出す(依頼は、この後のループが処理する)。
+async function maybeAutoRequest(control) {
+  if (Date.now() - lastAutoAt < AUTO_RETRY_MS) return;
+  const beat = Date.parse(control.heartbeatAt || "");
+  if (beat && Date.now() - beat < AUTO_STALE_PRIMARY_MS) return;
+  const status = await readSheetAsObjects(sheetId, SOURCE_STATUS_SHEET).catch(() => []);
+  const stale = AUTO_SOURCES.filter((src) => {
+    const rows = status.filter((r) => r.platform === src);
+    if (rows.length === 0) return false;
+    return rows.some((r) => !Date.parse(r.lastSuccessAt || "") || Date.now() - Date.parse(r.lastSuccessAt) > AUTO_STALE_RESULT_MS);
+  });
+  lastAutoAt = Date.now();
+  if (stale.length === 0) return;
+  console.log(`[update-watcher/予備] 専用PCが止まっていて取得結果が古いため、代わりに取得します: ${stale.join(",")}`);
+  await writeUpdateControl(sheetId, { status: "requested", message: "専用PCが止まっているため、予備のPCが自動で更新します", requestedAt: new Date(Date.now() - REQUEST_UNTAKEN_MS - 1000).toISOString(), sources: stale.join(",") });
 }
 
 // 取得は別プロセス(run.mjs)で行う。この受付プログラムは常駐していて、起動時の .env の値を環境変数として
@@ -156,7 +197,7 @@ async function handleUpdateRequest() {
     for (const [i, source] of sources.entries()) {
       const label = LABELS[source];
       const step = `(${i + 1}/${sources.length})`;
-      if (source === "peatix") {
+      if (source === "peatix" && !STANDBY) {
         let loginOk = true;
         for (const account of accountsFromEnv()) {
           await writeUpdateControl(sheetId, { status: "running", message: `${step} Peatix「${account.label}」のログインを確認しています` });
@@ -203,7 +244,16 @@ async function loop() {
         lastBeat = Date.now();
       }
       const control = await readUpdateControl(sheetId);
-      if (control.status === "requested") {
+      // 予備のPC: 専用PCが動いている間は、依頼に触らない(二重に取得しない)。
+      const standbyIdle = STANDBY && !(control.status === "requested" && (primaryDown(control) || requestUntaken(control)));
+      if (standbyIdle) {
+        if (control.status !== "requested" && control.status !== "running") await maybeAutoRequest(control).catch((e) => console.error("[update-watcher/予備] 自動取得の判定でエラー:", e.message));
+        if (control.status !== "requested" && control.status !== "running" && Date.now() - lastPull > IDLE_PULL_INTERVAL_MS) {
+          await pullLatest();
+          lastPull = Date.now();
+          if (await needsRestart()) process.exit(RESTART_EXIT_CODE);
+        }
+      } else if (control.status === "requested") {
         console.log(`[update-watcher] 更新リクエストを検知しました: ${control.sources}`);
         await pullLatest();
         lastPull = Date.now();

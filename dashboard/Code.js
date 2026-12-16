@@ -21,7 +21,7 @@ const EVENT_MASTER_HEADERS = ["canonicalEventId", "canonicalEventName", "platfor
 const SOURCE_STATUS_SHEET = "SourceStatus";
 const UPDATE_CONTROL_SHEET = "UpdateControl";
 // sources: 更新を頼まれた取得先(platform名をカンマ区切り) / heartbeatAt: 専用PCの受付プログラムが生きている印(PC側が書く)
-const UPDATE_CONTROL_HEADERS = ["status", "message", "requestedAt", "updatedAt", "sources", "heartbeatAt", "heartbeatInfo"];
+const UPDATE_CONTROL_HEADERS = ["status", "message", "requestedAt", "updatedAt", "sources", "heartbeatAt", "heartbeatInfo", "standbyAt", "standbyInfo"];
 // ボタンから更新を頼める取得先(scrapers/ の名前)。これ以外は受け付けない。
 const UPDATABLE_SOURCES_ = ["peatix", "wpBookings", "evemado", "googleForms", "kokuchpro"];
 
@@ -633,7 +633,7 @@ function personInfo_(group, row) {
   // 事前決済(チケット名に「事前決済」を含む / Peatix「Jua Party」は全て事前決済)は支払い済みなので、料金は0円(lib/whitekeyPlan.mjs の isPrepaid と同じ)。
   // 予約者名に決済済みの文言(「事前決済」「事前払い済」「支払い済み」など)が入っている予約も、事前決済と同じ扱い(lib/whitekeyName.mjs の hasPaymentWords と同じ)。
   const paymentWords = /(?:事前(?:払い?|支払い?|決済|入金|振込)(?:済み?|ずみ|完了)?|(?:支払い?|決済|入金|振込|払い?)(?:済み?|ずみ|完了)|先払い|前払い)/i;
-  const prepaid = /事前決済/.test(String(row.ticketName || "")) || paymentWords.test(String(row.reservationName || "")) || (String(row.platform || "") === "peatix" && /jua|こむこむ/i.test(String(row.account || "")));
+  const prepaid = /事前決済/.test(String(row.ticketName || "")) || paymentWords.test(String(row.reservationName || "")) || (String(row.platform || "") === "peatix" && /jua|こむこむ|小宮留/i.test(String(row.account || "")));
   if (prepaid) {
     paidAmount = amount;
     amount = 0;
@@ -945,7 +945,9 @@ function readUpdateControl_() {
     updatedAt: iso(values[3]),
     sources: String(values[4] || ""),
     heartbeatAt: iso(values[5]),
-    heartbeatInfo: String(values[6] || "") // 専用PCの受付プログラムが書く: PC名・動いている版(JSON)
+    heartbeatInfo: String(values[6] || ""), // 専用PCの受付プログラムが書く: PC名・動いている版(JSON)
+    standbyAt: iso(values[7]), // 予備のPCの受付プログラムが書く「生きている印」(専用PCが止まった時だけ代わりに動く)
+    standbyInfo: String(values[8] || "")
   };
 }
 

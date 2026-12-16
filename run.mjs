@@ -1,4 +1,5 @@
 import "dotenv/config";
+import os from "node:os";
 import { normalizeEventName, normalizeName } from "./lib/normalizeName.mjs";
 import { isOldYearByWeekday, isPlausibleMapping, matchOfficialEvent } from "./lib/officialEventMatcher.mjs";
 import {
@@ -372,7 +373,7 @@ async function main() {
   try {
     const freshCounts = new Map();
     for (const row of rawRows) freshCounts.set(accountKey(row), (freshCounts.get(accountKey(row)) || 0) + 1);
-    const runner = process.env.GITHUB_ACTIONS ? "GitHub" : "このPC";
+    const runner = process.env.GITHUB_ACTIONS ? "GitHub" : os.hostname();
     const attemptedAt = new Date().toISOString();
     const updates = getSourceReports().map((report) => ({
       platform: report.platform,

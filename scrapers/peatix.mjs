@@ -17,14 +17,14 @@ export function accountsFromEnv() {
   for (const index of [1, 2, 3, 4]) {
     const email = process.env[`PEATIX_${index}_EMAIL`];
     if (!email) continue;
-    accounts.push({
-      label: process.env[`PEATIX_${index}_ACCOUNT_LABEL`] || `Peatix${index}`
-    });
+    // 表記ゆれ(小宮留依 → 小宮留衣)は、ここで1つに揃える。ログイン状態の置き場所も、揃えた名前で決まる。
+    const label = canonicalAccountLabel(process.env[`PEATIX_${index}_ACCOUNT_LABEL`] || `Peatix${index}`);
+    if (!accounts.some((a) => a.label === label)) accounts.push({ label });
   }
   // config/accounts.json(GitHub経由で全PCに届く定義)のアカウントも対象にする。.env に書かなくても、専用PCで取得される。
   // ログイン状態(専用プロファイル)が無ければ、取得に失敗して「取得状況」に「ログイン切れ」と出る。
   for (const cfg of readAccountConfig().peatix) {
-    if (!accounts.some((a) => canonicalAccountLabel(a.label) === canonicalAccountLabel(cfg.label))) accounts.push({ label: cfg.label });
+    if (!accounts.some((a) => a.label === canonicalAccountLabel(cfg.label))) accounts.push({ label: canonicalAccountLabel(cfg.label) });
   }
   return accounts;
 }
