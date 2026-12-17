@@ -420,6 +420,7 @@ async function main() {
   // Summaryはfinalの全件から再集計する(EventMasterの名称変更にも追従させる)。
   const summarySource = finalRaw
     .filter((row) => row.canonicalEventId)
+    .filter((row) => !(row.platform === "wpBookings" && /キャンセル/.test(String(row.bookingStatus || "")))) // 公式サイトのキャンセル行は、集計に数えない
     .map((row) => ({
       ...row,
       canonicalEventName: eventMasterById.get(row.canonicalEventId)?.canonicalEventName || row.rawEventName,

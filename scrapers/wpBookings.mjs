@@ -181,9 +181,24 @@ export async function collect() {
     for (const booking of bookings) {
       if (!booking.id || seen.has(booking.id)) continue; // ページ境界での重複読みを防ぐ
       seen.add(booking.id);
-      if (booking.status.includes(CANCELLED_MARKER)) continue;
       const reservationName = cleanName(booking.customer);
       const rawEventName = composeEventName(booking.event, booking.when);
+      if (booking.status.includes(CANCELLED_MARKER)) {
+        // キャンセル済みの予約も、直近(1週間前〜)のイベントのものは「キャンセル」の行として残す。
+        // 残さないと、予約が一覧から消えるだけで、whitekeyの受付をキャンセルにする処理(予約番号の行が全てキャンセル)が働かない
+        // (2026-12-17: 公式サイトでキャンセルになった佐藤様が、whitekeyでキャンセルに落ちなかった)。集計には数えない。
+        const m = String(booking.when || "").match(/(\d{4})-(\d{2})-(\d{2})/);
+        const eventDate = m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : null;
+        if (reservationName && rawEventName && eventDate && eventDate >= new Date(Date.now() - 8 * 86400000)) {
+          rows.push({
+            platform: "wpBookings", account: account.label, rawEventName, reservationName, obtainedAt,
+            bookedAt: booking.received || "",
+            bookingKey: `wpBookings|${booking.number || booking.id}`,
+            bookingStatus: booking.status
+          });
+        }
+        continue;
+      }
       if (!reservationName || !rawEventName) continue;
       const roster = rosters.get(booking.number) || { reading: "", ticket: "" };
       const gender = /女性/.test(roster.ticket) ? "女性" : /男性/.test(roster.ticket) ? "男性" : "";

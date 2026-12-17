@@ -1,7 +1,7 @@
 import "dotenv/config";
 import { OFFICIAL_EVENTS_SHEET, RAW_DATA_SHEET, readSheetAsObjects, readWhitekeyLedger } from "../lib/sheetsClient.mjs";
 import { buildEntries } from "../lib/whitekeyPlan.mjs";
-import { annotateParties, findDuplicate, matchParty, normKana } from "../lib/whitekeyMatch.mjs";
+import { annotateParties, findDuplicate, ledgerExplainedSameSei, matchParty, normKana } from "../lib/whitekeyMatch.mjs";
 import { openPartyList, openWhitekey, readParties, readRegistrants, showDate } from "../lib/whitekeyClient.mjs";
 
 // 「なぜこの予約がwhitekeyに入っていないか」を調べる診断(読み取りだけ。whitekeyには何も登録しない)。
@@ -41,7 +41,12 @@ try {
     const dup = findDuplicate(entry, regs);
     if (dup) { console.log(`  = すでにあり(完全一致): ${label} / 既存 ${dup.kana}(${dup.keiyu}/${dup.status})`); continue; }
     const sei = normKana(entry.people[0].sei);
-    const same = regs.find((r) => r.status === "完了" && normKana(String(r.kana).split(/[\s　]/)[0]) === sei);
+    let explained = ledgerExplainedSameSei(entry, party.partycode, ledger);
+    const same = regs.find((r) => {
+      if (!(r.status === "完了" && normKana(String(r.kana).split(/[\s　]/)[0]) === sei)) return false;
+      if (explained > 0) { explained -= 1; return false; }
+      return true;
+    });
     if (same) { console.log(`  ? 同じ姓があり保留: ${label} / 既存 ${same.kana}(${same.keiyu})`); continue; }
     console.log(`  ○ 入力対象(次の実行で入る): ${label} (${party.partycode})`);
   }

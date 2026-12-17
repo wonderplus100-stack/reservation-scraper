@@ -577,7 +577,8 @@ const FEMALE_KANA_END_ = /[こみかなえりほよね]$/;
 function guessFemaleFromName_(name) {
   const text = String(name || "").normalize("NFKC").replace(/\(同行\d+\)$/, "").replace(/[★☆\s]/g, "");
   if (!text || /^[A-Za-z.'-]+$/.test(text)) return false;
-  if (/[ぁ-ん]/.test(text)) return FEMALE_KANA_END_.test(text);
+  const kana = text.replace(/[ァ-ヶ]/g, function (c) { return String.fromCharCode(c.charCodeAt(0) - 0x60); });
+  if (/[ぁ-ん]/.test(kana)) return FEMALE_KANA_END_.test(kana);
   return FEMALE_KANJI_END_.test(text);
 }
 

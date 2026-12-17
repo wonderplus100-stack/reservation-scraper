@@ -20,7 +20,7 @@ import {
 import { fetchEventPostIds } from "../lib/eventPrices.mjs";
 import { executeCancels, findCancelCandidates, findUnledgeredCancelCandidates } from "../lib/whitekeyCancelSync.mjs";
 import { buildEntries, expandSetGroup, isUpcoming } from "../lib/whitekeyPlan.mjs";
-import { annotateParties, findDuplicate, matchParty, normKana } from "../lib/whitekeyMatch.mjs";
+import { annotateParties, findDuplicate, ledgerExplainedSameSei, matchParty, normKana } from "../lib/whitekeyMatch.mjs";
 import { ensureSession, openPartyList, openWhitekey, readParties, readRegistrants, showDate } from "../lib/whitekeyClient.mjs";
 import { fillRegistration, leaveWithoutRegistering, openRegistration, readBackRegistration, returnToList, submitRegistration } from "../lib/whitekeyEntry.mjs";
 import { collectForEvents } from "../scrapers/wpBookings.mjs";
@@ -312,10 +312,15 @@ async function main() {
         // 同じ姓、または姓名全体のカナがほぼ同じ(違いが2文字以内・同じ性別)受付を「同じ人かもしれない」として保留する
         // (読みの違いで「イトウ/イト」「カリノ/カノ」のように少しずれた同じ人を、二重に入力しないため)
         const ours = normKana(entry.people[0].sei + (/^[0-9]+$/.test(entry.people[0].mei) ? "" : entry.people[0].mei));
+        // 同じ姓の受付のうち、すでに「別の氏名の自動入力」で説明がつく数は、保留の理由にしない(同じ姓の別人を、保留のまま放置しないため)。
+        let explained = ledgerExplainedSameSei(entry, party.partycode, ledger);
         const same = registrantsByParty.get(party.partycode).find((r) => {
           if (r.status !== "完了") return false;
           // 同じ姓でも、性別が違う受付は、夫婦・ご家族など別の人の可能性が高いため、保留にしない
-          if (normKana(String(r.kana).split(/[\s　]/)[0]) === sei && (!r.gender || r.gender === (entry.sexkbn === "2" ? "女" : "男"))) return true;
+          if (normKana(String(r.kana).split(/[\s　]/)[0]) === sei && (!r.gender || r.gender === (entry.sexkbn === "2" ? "女" : "男"))) {
+            if (explained > 0) { explained -= 1; return false; }
+            return true;
+          }
           const theirs = normKana(String(r.kana).replace(/[0-9０-９]/g, ""));
           return r.gender === (entry.sexkbn === "2" ? "女" : "男") && ours.length >= 4 && theirs.length >= 4 && editDistance(ours, theirs) <= 2;
         });
