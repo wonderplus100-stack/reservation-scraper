@@ -25,6 +25,9 @@ async function main() {
   while (Date.now() < deadline) {
     await new Promise((resolve) => setTimeout(resolve, 3000));
     const url = page.url();
+    // 「ログイン状態を保存する」にチェックを入れておく。入れないと、WordPressのログインは約2日で切れる(入れると約14日)。
+    // 2026-12-17: 公式サイト予約の取得が、ログイン切れで2日おきに失敗していた原因。
+    await page.locator("#rememberme:not(:checked)").check({ timeout: 800 }).catch(() => {});
     if (await page.locator("table.wp-list-table td.column-status").count().catch(() => 0)) {
       done = true;
       break;
