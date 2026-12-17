@@ -1,14 +1,11 @@
 @echo off
-rem Double-click when the dashboard says the Peatix login has expired.
-rem A browser opens: log in with the emailed code, then press Enter in this window.
-rem Runs for both Peatix accounts, then fetches Peatix so the dashboard updates.
+chcp 65001 >nul
+rem Double-click when the dashboard says a Peatix login has expired (any account: Wonder Plus / Jua Party / Komukomu / Komiya Rui).
+rem It checks every account and opens a login window (right half of the screen) only for the ones that need it.
+rem Type the email and the emailed code yourself; the session is saved automatically. Then Peatix is fetched.
 cd /d "%~dp0.."
-echo.
-echo === 1/2: Wonder Plus ===
-"C:\Program Files\nodejs\node.exe" scripts\peatix-manual-login.mjs "Wonder Plus"
-echo.
-echo === 2/2: Jua Party ===
-"C:\Program Files\nodejs\node.exe" scripts\peatix-manual-login.mjs "Jua Party"
+git pull --ff-only --quiet
+"C:\Program Files\nodejs\node.exe" scripts\relogin-expired.mjs
 echo.
 echo === Fetching Peatix ===
 "C:\Program Files\nodejs\node.exe" run.mjs --only=peatix
