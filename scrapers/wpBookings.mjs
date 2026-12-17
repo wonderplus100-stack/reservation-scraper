@@ -40,6 +40,34 @@ async function loginRequired(page) {
   return /wp-login\.php|[?&]redirect_to=|reauth=1/.test(page.url()) || (await page.locator("#loginform").count()) > 0;
 }
 
+// ログインが切れていたら、.env の WP_BOOKINGS_USER / WP_BOOKINGS_PASSWORD(各PCの .env に自分で書く。GitHubには載せない)で
+// 自動でログインし直す。「ログイン状態を保存する」にチェックを入れるので、次の切れまで約14日もつ。
+// 認証コード・CAPTCHA 等で自動では入れない時、または設定が無い時は、従来どおり「再ログインしてください」で止まる。
+// 戻り値: ログインできた(または、元々ログインしていた)なら true。
+export async function ensureAdminSession(page, targetUrl) {
+  if (!(await loginRequired(page))) return true;
+  const user = process.env.WP_BOOKINGS_USER;
+  const password = process.env.WP_BOOKINGS_PASSWORD;
+  if (!user || !password) return false;
+  try {
+    if (!(await page.locator("#loginform").count())) await page.goto(`${SITE_ORIGIN}/wp-login.php`, { waitUntil: "domcontentloaded" });
+    await page.locator("#user_login").fill(user, { timeout: 30000 });
+    await page.locator("#user_pass").fill(password, { timeout: 30000 });
+    await page.locator("#rememberme:not(:checked)").check({ timeout: 3000 }).catch(() => {});
+    await Promise.all([
+      page.waitForURL((url) => !/wp-login\.php/.test(url.href), { timeout: 60000 }).catch(() => {}),
+      page.locator("#wp-submit").click({ timeout: 30000 })
+    ]);
+    await page.goto(targetUrl, { waitUntil: "domcontentloaded" });
+    const ok = !(await loginRequired(page));
+    console.log(ok ? "wpBookings: 公式サイトの管理画面に自動でログインし直しました" : "wpBookings: 自動ログインできませんでした(認証コード等が必要な可能性があります)");
+    return ok;
+  } catch (err) {
+    console.error("wpBookings: 自動ログインに失敗しました:", String(err.message).slice(0, 150));
+    return false;
+  }
+}
+
 // 「参加者名簿(受付用)」は読み取り専用の画面で、イベントごとに 予約番号 / お名前 /
 // フリガナ / 人数 / チケット(「男性 ¥1,700」のように性別と金額) / ステータス が出る。
 // whitekeyへの自動入力で、お客様自身が入力したフリガナ・性別・金額を使うために、
@@ -82,7 +110,7 @@ async function readRosters(page) {
 
 async function readAllPages(page) {
   await page.goto(`${SITE_ORIGIN}${LIST_PATH}`, { waitUntil: "domcontentloaded" });
-  if (await loginRequired(page)) {
+  if (!(await ensureAdminSession(page, `${SITE_ORIGIN}${LIST_PATH}`))) {
     throw new Error("公式サイトの管理画面のセッションが切れています。再ログインしてください(scripts/wp-relogin.cmd)");
   }
   await page.waitForSelector("table.wp-list-table", { timeout: 60000 });
@@ -204,7 +232,7 @@ export async function collectForEvents(events) {
     const rows = [];
     for (const { canonicalEventId, postId } of events) {
       await page.goto(`${ROSTER_URL}&event_id=${postId}`, { waitUntil: "domcontentloaded" });
-      if (await loginRequired(page)) {
+      if (!(await ensureAdminSession(page, `${ROSTER_URL}&event_id=${postId}`))) {
         throw new Error("公式サイトの管理画面のセッションが切れています。再ログインしてください(scripts/wp-relogin.cmd)");
       }
       const table = await page.evaluate(() =>
