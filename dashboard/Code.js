@@ -659,7 +659,9 @@ function readWhitekeyCounts_(ss) {
     const id = String(r.eventId || "");
     if (!id) return;
     const iso = (v) => (Object.prototype.toString.call(v) === "[object Date]" ? v.toISOString() : String(v || ""));
-    out[id] = { men: Number(r.men) || 0, women: Number(r.women) || 0, total: Number(r.total) || 0, updatedAt: iso(r.updatedAt) };
+    // entered: 自動入力した記録の人数 / target: 入力対象の人数(入力済み+これから入れる分)。空なら null(古い行)。
+    const numOrNull = (v) => (v === "" || v === null || v === undefined ? null : Number(v) || 0);
+    out[id] = { men: Number(r.men) || 0, women: Number(r.women) || 0, total: Number(r.total) || 0, updatedAt: iso(r.updatedAt), entered: numOrNull(r.entered), target: numOrNull(r.target) };
   });
   return out;
 }

@@ -9,6 +9,7 @@ import {
   appendWhitekeyLedger,
   appendWhitekeyRunLog,
   replaceWhitekeyCounts,
+  WHITEKEY_COUNTS_SHEET,
   getConfigValue,
   readPlatformEventMap,
   readSheetAsObjects,
@@ -82,12 +83,22 @@ function pendingIsStale() {
 // 未入力一覧の作り直し(1時間に1回まで): これから150日以内の予約のうち、whitekeyにパーティーが無いもの。
 async function refreshPending({ sheetId, raw, official, ledger, wk }) {
   const stamp = PENDING_STAMP;
-  if (!pendingIsStale()) return;
+  if (!pendingIsStale()) return null;
   const today = new Date();
   today.setHours(0, 0, 0, 0);
   const { entries } = await buildEntries({ raw, official, ledger, sources: SOURCES, eventFilter: (e) => isUpcoming(e, today) });
   const partiesByDate = new Map();
   const pending = [];
+  // イベントごとの「入力対象で、まだ入っていない人数」(ダッシュボードの「入力対象」の計算用)。
+  // 同じ人の重複予約(同じ名前・同じ性別の予約が複数。入力の時は、すでに入っている受付と同じ人として飛ばされる)は、1人と数える。
+  const plannedByEvent = new Map();
+  const plannedSeen = new Set();
+  for (const entry of entries) {
+    const dupKey = `${entry.canonicalEventId}|${String(entry.originalName).replace(/[\s　]/g, "")}|${entry.sexkbn}`;
+    if (plannedSeen.has(dupKey)) continue;
+    plannedSeen.add(dupKey);
+    plannedByEvent.set(entry.canonicalEventId, (plannedByEvent.get(entry.canonicalEventId) || 0) + entry.people.length);
+  }
   for (const entry of entries) {
     let date = new Date(today.getFullYear(), Number(entry.month) - 1, Number(entry.day));
     if (date < today) date = new Date(today.getFullYear() + 1, Number(entry.month) - 1, Number(entry.day));
@@ -107,12 +118,24 @@ async function refreshPending({ sheetId, raw, official, ledger, wk }) {
   fs.mkdirSync(path.dirname(stamp), { recursive: true });
   fs.writeFileSync(stamp, String(Date.now()));
   console.log(`未入力一覧を更新しました: ${pending.length}件`);
+  return plannedByEvent;
 }
 
 // whitekeyのパーティー一覧に出ている「完了」人数を、イベントごとにシート(WhitekeyCounts)へ書く。
 // 自動入力の実行でwhitekeyにログインしている時に、その場で更新する(追加のログインは増やさない)。今日から3日先までのイベントが対象。
 // ダッシュボードの「whitekey入力 N名 / 予約 M名」の表示に使う。一覧画面を日付ごとに1回読むだけで、受付の中身は読まない(軽い)。
-async function refreshCounts({ sheetId, official, wk, now }) {
+async function refreshCounts({ sheetId, official, wk, now, ledger, plannedByEvent }) {
+  // 台帳(自動入力した記録)の、パーティーごとの人数。whitekeyにログインしなくても分かる。
+  const enteredByParty = new Map();
+  for (const l of Object.values(ledger || {})) {
+    if (!l.partycode) continue;
+    enteredByParty.set(String(l.partycode), (enteredByParty.get(String(l.partycode)) || 0) + (Number(l.people) || 1));
+  }
+  // 前回の「入力対象」(予約のうち、whitekeyに入力する対象の人数)。未入力一覧を作り直さない回は、これを使う。
+  const prevTarget = new Map();
+  if (!plannedByEvent) {
+    try { for (const r of await readSheetAsObjects(sheetId, WHITEKEY_COUNTS_SHEET)) if (r.eventId && r.target !== "" && r.target !== undefined) prevTarget.set(String(r.eventId), Number(r.target) || 0); } catch {}
+  }
   const today0 = new Date(now.getFullYear(), now.getMonth(), now.getDate());
   const horizon = new Date(today0.getTime() + 4 * 86400000);
   const events = official.filter((e) => { const st = eventStart(e, now); return st >= today0 && st < horizon; });
@@ -126,7 +149,11 @@ async function refreshCounts({ sheetId, official, wk, now }) {
     }
     const { party, state } = matchParty({ venue: e.venue, time: e.time, eventName: e.canonicalEventName }, partiesByDate.get(date));
     if (state !== "一致") continue;
-    rows.push({ eventId: e.canonicalEventId, eventDate: `${e.month}/${e.day}`, venue: e.venue, time: e.time, partycode: party.partycode, men: party.doneMen, women: party.doneWomen, total: party.doneMen + party.doneWomen, updatedAt: new Date().toISOString() });
+    // entered: 自動入力した記録の人数 / target: 入力対象の人数(入力済み+これから入れる分)。
+    // 予約の人数との差は、「入力対象外(こむこむ交流会・対象外のイベントなど)」「whitekey側のキャンセル・取消」「手で入れた分」で説明できる。
+    const entered = enteredByParty.get(String(party.partycode)) || 0;
+    const target = plannedByEvent ? entered + (plannedByEvent.get(e.canonicalEventId) || 0) : Math.max(prevTarget.get(e.canonicalEventId) ?? entered, entered);
+    rows.push({ eventId: e.canonicalEventId, eventDate: `${e.month}/${e.day}`, venue: e.venue, time: e.time, partycode: party.partycode, men: party.doneMen, women: party.doneWomen, total: party.doneMen + party.doneWomen, updatedAt: new Date().toISOString(), entered, target });
   }
   await replaceWhitekeyCounts(sheetId, rows);
   console.log(`whitekey入力人数を更新しました: ${rows.length}イベント`);
@@ -421,17 +448,18 @@ async function main() {
         console.warn("キャンセルの反映に失敗しました:", err.message);
       }
     }
-    // 3.8 whitekeyの入力人数(完了)の更新(ログインしている今のうちに。失敗しても入力処理には影響させない)
+    // 3.8 未入力一覧の更新(1時間に1回まで)。イベントごとの「入力対象の人数」も、ここで分かる。
+    let plannedByEvent = null;
     try {
-      await refreshCounts({ sheetId, official, wk, now });
-    } catch (err) {
-      console.warn("入力人数の更新に失敗しました:", err.message);
-    }
-    // 4. 未入力一覧の更新(1時間に1回まで)
-    try {
-      await refreshPending({ sheetId, raw: overlay, official, ledger, wk });
+      plannedByEvent = await refreshPending({ sheetId, raw: overlay, official, ledger, wk });
     } catch (err) {
       console.warn("未入力一覧の更新に失敗しました:", err.message);
+    }
+    // 4. whitekeyの入力人数(完了)の更新(ログインしている今のうちに。失敗しても入力処理には影響させない)
+    try {
+      await refreshCounts({ sheetId, official, wk, now, ledger, plannedByEvent });
+    } catch (err) {
+      console.warn("入力人数の更新に失敗しました:", err.message);
     }
     // 上限件数で止まった時は、枠を閉じない(次の5分おきの実行で、残りを入れる)。
     if (!stopped && !limitHit) markDone();

@@ -356,6 +356,28 @@
     if (!w) return "";
     const at = w.updatedAt ? new Date(w.updatedAt).toLocaleTimeString("ja-JP", { hour: "2-digit", minute: "2-digit" }) : "";
     const reserved = viewGroup === "all" ? event.uniqueCount : null;
+    // 内訳が分かる時(入力対象の人数が記録されている時)は、予約の人数との差を、理由ごとに分けて出す。
+    //   予約M = 入力対象T + 入力対象外(こむこむ交流会・対象外のイベントなど)
+    //   入力対象T = 入力済みE + 未入力(まだ入れていない分)
+    //   whitekeyの完了N = 入力済みE − whitekey側のキャンセル・取消(来場なしの手動キャンセルなど) + 手で入れた分
+    if (reserved !== null && w.target !== null && w.target !== undefined && w.entered !== null && w.entered !== undefined) {
+      const T = w.target, E = w.entered, N = w.total;
+      const unentered = Math.max(0, T - E);
+      const outOfScope = Math.max(0, reserved - T);
+      const removed = E - N; // 正: whitekey側のキャンセル・取消 / 負: 手で入れた分
+      const d = new Date();
+      const todayKey = (d.getMonth() + 1) * 100 + d.getDate();
+      const evKey = Number(event.month) * 100 + Number(event.day);
+      const dueNow = evKey <= todayKey && !(todayKey >= 1100 && evKey <= 200); // 当日・開催済み(年またぎは来年扱い)
+      const warn = unentered > 0 && dueNow;
+      const notes = [];
+      if (unentered > 0) notes.push(dueNow ? `未入力 <b>${unentered}</b>名` : `入力予定 ${unentered}名`);
+      if (removed > 0) notes.push(`whitekeyでキャンセル・取消 ${removed}名`);
+      if (removed < 0) notes.push(`手入力 ${-removed}名`);
+      if (outOfScope > 0) notes.push(`入力対象外 ${outOfScope}名`);
+      const tip = `whitekeyの「完了」人数です。予約${reserved}名 = 入力対象${T}名 + 入力対象外${outOfScope}名 / 入力対象${T}名 = 入力済み${E}名 + 未入力${unentered}名 / 完了${N}名 = 入力済み${E}名 − whitekey側のキャンセル・取消${Math.max(removed, 0)}名 + 手で入れた分${Math.max(-removed, 0)}名。${at}時点`;
+      return `<span class="stat-chip ${warn ? "warn" : ""}" title="${tip}">whitekey入力 <b>${N}</b>名 / 予約${reserved}名${notes.length ? " (" + notes.join(" ・ ") + ")" : ""}${at ? " (" + at + "時点)" : ""}</span>`;
+    }
     const short = reserved !== null && w.total < reserved;
     const diff = reserved === null ? "" : short ? ` / 予約${reserved}名(未入力の可能性 ${reserved - w.total}名)` : ` / 予約${reserved}名`;
     return `<span class="stat-chip ${short ? "warn" : ""}" title="whitekeyのパーティー一覧の「完了」人数です。スタッフが手で入れた分も含みます。${at}時点">whitekey入力 <b>${w.total}</b>名${diff}${at ? " (" + at + "時点)" : ""}</span>`;
