@@ -284,12 +284,21 @@ function buildDashboardData_() {
     }
   }
 
-  // 画面の表示で「通し」のお客様を数えないイベント(ユーザー指定 2026-12-23: Wonder+100 の 12/23 15:00 の回)。
-  // whitekeyへの自動入力は変えない(通しのお客様も、この回の受付に入れる)。数えなかった人数は setHidden に残し、
+  // Wonder+100 の2部は、画面の表示に「通し」のお客様を含めない(ユーザー指定 2026-12-23。この日以降の全ての回)。
+  // 2部 = 同じ日・会場に、より早く始まる Wonder+100 の回(セットチケット以外)がある回。
+  // whitekeyへの自動入力は変えない(通しのお客様も、2部の受付に入れる)。数えなかった人数は setHidden に残し、
   // whitekey入力数との比較には含める。
-  const SET_HIDDEN_EVENT_IDS_ = ["official-12-23-新宿-1500"];
+  const SET_HIDDEN_FROM_ = new Date(2026, 11, 23);
+  const singlePartOf100_ = Array.from(eventGroups.values())
+    .filter((g) => g.month && g.day && seriesOfName_(g.eventName) === "100" && slotPartOf_(g.eventName) !== "both")
+    .map((g) => ({ id: g.eventId, month: g.month, day: g.day, dayKey: `${g.month}/${g.day}/${detectVenueKey_(g.eventName)}`, start: extractStartMinutes_(g.eventName) }));
+  const setHiddenIds = new Set(
+    singlePartOf100_
+      .filter((g) => resolveEventDate_(g.month, g.day) >= SET_HIDDEN_FROM_ && singlePartOf100_.some((o) => o.dayKey === g.dayKey && o.start < g.start))
+      .map((g) => g.id)
+  );
   function accumulateSetAware_(group, row, isSet) {
-    if (isSet && SET_HIDDEN_EVENT_IDS_.indexOf(group.eventId) >= 0) {
+    if (isSet && setHiddenIds.has(group.eventId)) {
       if (!group.setShadow) group.setShadow = newGroup_({ eventId: group.eventId, eventName: group.eventName });
       accumulateRow_(group.setShadow, row);
       return false;
