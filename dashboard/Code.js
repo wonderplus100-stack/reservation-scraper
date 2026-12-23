@@ -157,6 +157,16 @@ function buildDashboardData_() {
     return total;
   }
 
+  // 表示から外した「通し」の人数(同じ回に別の予約でも出ている人は、画面に残っているので数えない)。
+  function hiddenSetCount_(group) {
+    if (!group.setShadow) return 0;
+    let n = 0;
+    group.setShadow.uniqueNames.forEach((person, key) => {
+      if (!group.uniqueNames.has(key)) n += 1 + person.ticketCount - person.bookingKeys.length;
+    });
+    return n;
+  }
+
   function accumulateRow_(group, row) {
     const sourceKey = `${row.platform}/${row.account}`;
     group.sourceCounts.set(sourceKey, (group.sourceCounts.get(sourceKey) || 0) + 1);
@@ -274,6 +284,20 @@ function buildDashboardData_() {
     }
   }
 
+  // 画面の表示で「通し」のお客様を数えないイベント(ユーザー指定 2026-12-23: Wonder+100 の 12/23 15:00 の回)。
+  // whitekeyへの自動入力は変えない(通しのお客様も、この回の受付に入れる)。数えなかった人数は setHidden に残し、
+  // whitekey入力数との比較には含める。
+  const SET_HIDDEN_EVENT_IDS_ = ["official-12-23-新宿-1500"];
+  function accumulateSetAware_(group, row, isSet) {
+    if (isSet && SET_HIDDEN_EVENT_IDS_.indexOf(group.eventId) >= 0) {
+      if (!group.setShadow) group.setShadow = newGroup_({ eventId: group.eventId, eventName: group.eventName });
+      accumulateRow_(group.setShadow, row);
+      return false;
+    }
+    accumulateRow_(group, row);
+    return true;
+  }
+
   function routeToSlots_(officialId, row) {
     let targetId = officialId;
     const own = slotOfEvent.get(officialId);
@@ -283,7 +307,8 @@ function buildDashboardData_() {
       const slots = slotsByDay.get(own.dayKey);
       if (wanted && slots && slots[wanted]) targetId = slots[wanted];
     }
-    accumulateRow_(eventGroups.get(targetId), row);
+    // 「1&2部」などの通し券で、直接この回に紐づいている予約(Peatixなど)も、通しとして扱う。
+    accumulateSetAware_(eventGroups.get(targetId), row, ticketPartOf_(row.ticketName) === "both");
     const target = slotOfEvent.get(targetId);
     if (target && target.part === "both") {
       const slots = slotsByDay.get(target.dayKey);
@@ -292,7 +317,7 @@ function buildDashboardData_() {
         const group = eventGroups.get(slots[part]);
         const personKey = String(row.normalizedName || "").trim();
         const alreadyThere = group.uniqueNames.has(personKey);
-        accumulateRow_(group, row);
+        if (!accumulateSetAware_(group, row, true)) continue;
         const person = group.uniqueNames.get(personKey);
         if (person && !alreadyThere) {
           person.viaSet = true; // 「通し」のお客様(画面にバッジを出す)
@@ -377,6 +402,7 @@ function buildDashboardData_() {
       sourceCounts: Array.from(group.sourceCounts.entries()).map(([source, count]) => ({ source, count })),
       referrerCounts: Array.from(group.referrerCounts.entries()).map(([referrer, count]) => ({ referrer, count })),
       uniqueCount: headcount_(group),
+      setHidden: hiddenSetCount_(group),
       names: Array.from(group.uniqueNames.values())
         .map(({ bookingKeys, ticketCount, ...rest }) => ({ ...rest, dupApplications: bookingKeys.length, dupTickets: ticketCount, companions: ticketCount - bookingKeys.length }))
         .sort(guestOrder_),

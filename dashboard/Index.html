@@ -355,7 +355,10 @@
     const w = event.whitekey;
     if (!w) return "";
     const at = w.updatedAt ? new Date(w.updatedAt).toLocaleTimeString("ja-JP", { hour: "2-digit", minute: "2-digit" }) : "";
-    const reserved = viewGroup === "all" ? event.uniqueCount : null;
+    // 通しのお客様を表示から外した回(setHidden)は、whitekeyには入れているので、比較では予約の人数に足し戻す。
+    const setHidden = event.setHidden || 0;
+    const reserved = viewGroup === "all" ? event.uniqueCount + setHidden : null;
+    const reservedLabel = setHidden > 0 && viewGroup === "all" ? `予約${event.uniqueCount}名+通し${setHidden}名` : `予約${reserved}名`;
     // 内訳が分かる時(入力対象の人数が記録されている時)は、予約の人数との差を、理由ごとに分けて出す。
     //   予約M = 入力対象T + 入力対象外(こむこむ交流会・対象外のイベントなど)
     //   入力対象T = 入力済みE + 未入力(まだ入れていない分)
@@ -376,7 +379,7 @@
       if (removed < 0) notes.push(`手入力 ${-removed}名`);
       if (outOfScope > 0) notes.push(`入力対象外 ${outOfScope}名`);
       const tip = `whitekeyの「完了」人数です。予約${reserved}名 = 入力対象${T}名 + 入力対象外${outOfScope}名 / 入力対象${T}名 = 入力済み${E}名 + 未入力${unentered}名 / 完了${N}名 = 入力済み${E}名 − whitekey側のキャンセル・取消${Math.max(removed, 0)}名 + 手で入れた分${Math.max(-removed, 0)}名。${at}時点`;
-      return `<span class="stat-chip ${warn ? "warn" : ""}" title="${tip}">whitekey入力 <b>${N}</b>名 / 予約${reserved}名${notes.length ? " (" + notes.join(" ・ ") + ")" : ""}${at ? " (" + at + "時点)" : ""}</span>`;
+      return `<span class="stat-chip ${warn ? "warn" : ""}" title="${tip}">whitekey入力 <b>${N}</b>名 / ${reservedLabel}${notes.length ? " (" + notes.join(" ・ ") + ")" : ""}${at ? " (" + at + "時点)" : ""}</span>`;
     }
     const short = reserved !== null && w.total < reserved;
     const diff = reserved === null ? "" : short ? ` / 予約${reserved}名(未入力の可能性 ${reserved - w.total}名)` : ` / 予約${reserved}名`;
