@@ -1,7 +1,7 @@
 import "dotenv/config";
 import os from "node:os";
 import { normalizeEventName, normalizeName } from "./lib/normalizeName.mjs";
-import { isOldYearByWeekday, isPlausibleMapping, matchOfficialEvent } from "./lib/officialEventMatcher.mjs";
+import { extractYear, isOldYearByWeekday, isPlausibleMapping, matchOfficialEvent } from "./lib/officialEventMatcher.mjs";
 import {
   RAW_DATA_SHEET,
   UNMAPPED_SHEET,
@@ -79,8 +79,8 @@ function withTimeout(promise, ms, label) {
 
 // 去年以前のイベントの文言かどうか。
 function isStaleEventText(text) {
-  const year = String(text || "").match(/(\d{4})年/);
-  if (year && Number(year[1]) < new Date().getFullYear()) return true;
+  const year = extractYear(text);
+  if (year && year < new Date().getFullYear()) return true;
   return isOldYearByWeekday(text);
 }
 
