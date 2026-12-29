@@ -138,7 +138,13 @@ async function fillEventFees(sheetId, events) {
   } catch {
     // 初回などで読めなければ、全部読み直す
   }
-  const feeById = new Map(previous.filter((p) => p.maleFee !== "" && p.maleFee !== undefined).map((p) => [String(p.canonicalEventId), p]));
+  // 1〜99は、参加対象の年齢を料金と読み違えた値なので引き継がない(読み直す。0は無料の回としてそのまま)。
+  const misread = (fee) => Number(fee) > 0 && Number(fee) < 100;
+  const feeById = new Map(
+    previous
+      .filter((p) => p.maleFee !== "" && p.maleFee !== undefined && !misread(p.maleFee) && !misread(p.femaleFee))
+      .map((p) => [String(p.canonicalEventId), p])
+  );
   const recent = new Date();
   recent.setDate(recent.getDate() - 120);
   const targets = [];
