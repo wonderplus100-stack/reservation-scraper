@@ -27,12 +27,13 @@ const LABELS = {
   peatix: "Peatix",
   wpBookings: "公式サイト予約",
   evemado: "イベマド",
+  juaParty: "jua-party.com",
   jimoty: "ジモティ",
   googleForms: "Googleフォーム",
   kokuchpro: "こくちーず"
 };
 // 1取得先あたりの上限(run.mjs 側の上限より少し長く)
-const TIMEOUT_MS = { peatix: 65, kokuchpro: 25, wpBookings: 25, jimoty: 25, evemado: 10, googleForms: 10 };
+const TIMEOUT_MS = { peatix: 65, kokuchpro: 25, wpBookings: 25, jimoty: 25, evemado: 10, juaParty: 10, googleForms: 10 };
 
 // 予備のPCとして動かす時(.env に WATCHER_STANDBY=1)。普段は何もせず「待機中」の印だけ出し、専用PCが止まっている時だけ、
 // 更新ボタンの依頼を代わりに処理する(さらに、専用PCが長く止まっていて取得結果が古い時は、自動で取得もする)。
@@ -43,7 +44,7 @@ const REQUEST_UNTAKEN_MS = 4 * 60 * 1000; // 依頼が、専用PCに拾われな
 const AUTO_STALE_PRIMARY_MS = 30 * 60 * 1000; // 専用PCの応答が、これより長く無い時だけ、自動の取得を考える
 const AUTO_STALE_RESULT_MS = 3 * 60 * 60 * 1000; // 取得結果が、これより古い取得先を自動で取り直す
 const AUTO_RETRY_MS = 3 * 60 * 60 * 1000; // 自動の取り直しは、最低でもこの間隔をあける
-const AUTO_SOURCES = ["peatix", "wpBookings", "evemado", "kokuchpro", "googleForms"];
+const AUTO_SOURCES = ["peatix", "wpBookings", "evemado", "juaParty", "kokuchpro", "googleForms"];
 let lastAutoAt = 0;
 
 const sheetId = process.env.SHEET_ID;

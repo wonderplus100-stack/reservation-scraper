@@ -241,6 +241,7 @@
   .src-peatix { background: #fff1e0; color: #b54708; }
   .src-form { background: #f1eaff; color: #6941c6; }
   .src-evemado { background: #e0f5f5; color: #0e7090; }
+  .src-jua { background: #fdf2fa; color: #c11574; }
   .set-badge { background: #e0eaff; color: #3538cd; font-weight: 700; }
   .dup-badge { background: #fff4e5; color: #b54708; font-weight: 700; }
   .companion-badge { background: #ecfdf3; color: #067647; font-weight: 700; }
@@ -417,7 +418,7 @@
     const paren = account.match(/[(（]([^)）]+)[)）]/);
     const inner = paren ? paren[1] : account;
     if (platform === "whitekey") return "whitekey入力";
-    if (platform === "evemado" || platform === "wpBookings" || !inner || inner === label) return label;
+    if (platform === "evemado" || platform === "wpBookings" || platform === "juaParty" || !inner || inner === label) return label;
     if (platform === "googleForms") return inner;
     return `${label} ${inner}`;
   }
@@ -429,6 +430,7 @@
     if (platform === "peatix") return "src-peatix";
     if (platform === "googleForms") return "src-form";
     if (platform === "evemado") return "src-evemado";
+    if (platform === "juaParty") return "src-jua";
     return "src-other";
   }
 
@@ -644,6 +646,7 @@
     if (platform === "kokuchpro") return /enjoy/i.test(text) ? "EJ" : /ムーンワルツ/.test(text) ? "MW" : /whitekey/i.test(text) ? "" : "WP";
     if (platform === "googleForms") return "WP";
     if (platform === "evemado") return "EM";
+    if (platform === "juaParty") return "JA";
     return "";
   }
   function buildCopyText(event) {
@@ -651,7 +654,7 @@
   }
 
   // 媒体コードを画面表示用のラベルに変換する("peatix/Jua Party" → "Peatix/Jua Party" 等)。
-  const PLATFORM_LABELS = { peatix: "Peatix", kokuchpro: "こくちーず", googleForms: "フォーム", tunagate: "つなげーと", jimoty: "ジモティ", evemado: "イベマド", wpBookings: "公式サイト", whitekey: "whitekey" };
+  const PLATFORM_LABELS = { peatix: "Peatix", kokuchpro: "こくちーず", googleForms: "フォーム", tunagate: "つなげーと", jimoty: "ジモティ", evemado: "イベマド", wpBookings: "公式サイト", juaParty: "jua-party.com", whitekey: "whitekey" };
   function formatSource(source) {
     const idx = String(source || "").indexOf("/");
     if (idx === -1) return source || "";
@@ -767,6 +770,7 @@
     { platform: "kokuchpro", note: "" },
     { platform: "googleForms", note: "" },
     { platform: "evemado", note: "専用PCで実行" },
+    { platform: "juaParty", note: "専用PCで実行(jua-party.comの管理画面にログインが必要)" },
     { platform: "wpBookings", note: "専用PCで実行(公式サイト管理画面にログインが必要)" },
     { platform: "whitekey", note: "専用PCで実行(開始35分前に、その時点の予約をwhitekeyの受付登録へ自動入力)" },
     { platform: "tunagate", note: "未連携(ログインメールが届かないため取得できていません)", unsupported: true }
@@ -947,7 +951,7 @@
   let updateBusy = false;
   let updateWasBusy = false;
   let lastSourceRows = [];
-  const UPDATABLE = ["peatix", "wpBookings", "evemado", "googleForms", "kokuchpro"];
+  const UPDATABLE = ["peatix", "wpBookings", "evemado", "juaParty", "googleForms", "kokuchpro"];
   const updateSelection = {}; // 利用者が自分で入れ替えたチェック(platform -> true/false)。触っていない取得先は、失敗・停止中だけ自動でチェックする
 
   // 「データを更新する」の一覧。取得状況(SourceStatus)から、取得先ごとに 更新済み / 古い / 失敗・停止中 を判定する。

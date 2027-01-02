@@ -22,7 +22,7 @@ const ids = new Set(raw.events.map((e) => e.id));
 const toHira = (t) => String(t).replace(/[ァ-ヶ]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0x60));
 // whitekeyのカナ(「P」などの媒体の頭文字・番号付き)を、姓・名のひらがなにする。名が無い/番号なら mei は空。
 function staffSeiMei(kana) {
-  const text = String(kana).normalize("NFKC").replace(/^(?:JP|EJ|EM|WP|P)(?=[ァ-ヶ])/i, "");
+  const text = String(kana).normalize("NFKC").replace(/^(?:JP|JA|EJ|EM|WP|P)(?=[ァ-ヶ])/i, "");
   const parts = text.split(/[\s　]+/).filter(Boolean);
   const clean = (t) => toHira(t.replace(/[0-9]/g, ""));
   const sei = clean(parts[0] || "");

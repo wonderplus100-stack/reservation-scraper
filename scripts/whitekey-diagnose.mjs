@@ -11,7 +11,7 @@ const arg = (name) => (process.argv.find((a) => a.startsWith(`--${name}=`)) || "
 const ids = new Set(arg("event").split(",").map((s) => s.trim()).filter(Boolean));
 if (ids.size === 0) throw new Error("--event=公式イベントID を指定してください");
 const year = Number(arg("year")) || new Date().getFullYear();
-const SOURCES = ["kokuchpro", "wpBookings", "peatix", "googleForms", "evemado", "tunagate"];
+const SOURCES = ["kokuchpro", "wpBookings", "peatix", "googleForms", "evemado", "juaParty", "tunagate"];
 
 const [official, raw, ledger] = await Promise.all([readSheetAsObjects(process.env.SHEET_ID, OFFICIAL_EVENTS_SHEET), readSheetAsObjects(process.env.SHEET_ID, RAW_DATA_SHEET), readWhitekeyLedger(process.env.SHEET_ID)]);
 const { entries } = await buildEntries({ raw, official, ledger, sources: SOURCES, eventFilter: (e) => ids.has(e.canonicalEventId) });

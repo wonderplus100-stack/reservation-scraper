@@ -23,7 +23,7 @@ const UPDATE_CONTROL_SHEET = "UpdateControl";
 // sources: 更新を頼まれた取得先(platform名をカンマ区切り) / heartbeatAt: 専用PCの受付プログラムが生きている印(PC側が書く)
 const UPDATE_CONTROL_HEADERS = ["status", "message", "requestedAt", "updatedAt", "sources", "heartbeatAt", "heartbeatInfo", "standbyAt", "standbyInfo"];
 // ボタンから更新を頼める取得先(scrapers/ の名前)。これ以外は受け付けない。
-const UPDATABLE_SOURCES_ = ["peatix", "wpBookings", "evemado", "googleForms", "kokuchpro"];
+const UPDATABLE_SOURCES_ = ["peatix", "wpBookings", "evemado", "juaParty", "googleForms", "kokuchpro"];
 
 function getSheetId_() {
   const id = PropertiesService.getScriptProperties().getProperty(SHEET_ID_PROPERTY_KEY);
@@ -627,7 +627,7 @@ function sourceRank_(source) {
   const text = String(source || "");
   const platform = text.split("/")[0];
   if (platform === "kokuchpro") return /whitekey/i.test(text) ? 0 : /enjoy/i.test(text) ? 1 : 2;
-  const order = ["wpBookings", "peatix", "googleForms", "evemado", "tunagate"];
+  const order = ["wpBookings", "peatix", "googleForms", "evemado", "juaParty", "tunagate"];
   const i = order.indexOf(platform);
   return 3 + (i < 0 ? order.length : i);
 }
@@ -1190,6 +1190,7 @@ function trendGroupOf_(platform, account) {
   }
   if (platform === "evemado") return { key: "evemado", label: "EVEMADO", order: 31 };
   if (platform === "wpBookings") return { key: "official", label: "公式サイト予約", order: 32 };
+  if (platform === "juaParty") return { key: "juasite", label: "jua-party.com", order: 33 };
   return { key: platform || "other", label: platform || "その他", order: 90 };
 }
 

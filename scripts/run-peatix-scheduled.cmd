@@ -21,9 +21,12 @@ rem Login health check first (Peatix etc. need an emailed code, so they cannot r
 "C:\Program Files\nodejs\node.exe" run.mjs --only=peatix >> logs\peatix-scheduled.log 2>&1
 "C:\Program Files\nodejs\node.exe" run.mjs --only=wpBookings >> logs\peatix-scheduled.log 2>&1
 "C:\Program Files\nodejs\node.exe" run.mjs --only=evemado >> logs\peatix-scheduled.log 2>&1
+"C:\Program Files\nodejs\node.exe" run.mjs --only=juaParty >> logs\peatix-scheduled.log 2>&1
 rem kokuchpro: GitHub Actions (every 30 min) is the usual route, but GitHub IPs are sometimes blocked at the kokuchpro login
 rem (all 3 accounts timed out from 2026-11-15). Collect it here too, so it never goes stale.
 "C:\Program Files\nodejs\node.exe" run.mjs --only=kokuchpro >> logs\peatix-scheduled.log 2>&1
+rem Google Forms: the GitHub Actions schedule (nominally every 30 min) really runs only every 5-8 hours, so collect it here too.
+"C:\Program Files\nodejs\node.exe" run.mjs --only=googleForms >> logs\peatix-scheduled.log 2>&1
 rem jimoty: stopped on 2026-11-26 (it always timed out after 20 min and returned nothing). To re-enable, add: node.exe run.mjs --only=jimoty
 rem Katakana names for the dashboard copy button (adds only new names; failures are ignored).
 "C:\Program Files\nodejs\node.exe" scripts\build-name-kana.mjs --cap=400 >> logs\peatix-scheduled.log 2>&1

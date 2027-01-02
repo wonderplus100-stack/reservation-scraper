@@ -45,7 +45,7 @@ import { warmDashboardCache } from "../lib/dashboardWarm.mjs";
 const PENDING_REFRESH_MS = 60 * 60 * 1000;
 const RUNNER = "このPC";
 // 入力する取得先。Peatixは、カフェ会系・朝活・レギュラー異業種交流会のイベントだけ(lib/whitekeyRules.mjs)。
-const SOURCES = ["kokuchpro", "wpBookings", "peatix", "googleForms", "evemado"];
+const SOURCES = ["kokuchpro", "wpBookings", "peatix", "googleForms", "evemado", "juaParty"];
 
 function arg(name) {
   const hit = process.argv.find((a) => a.startsWith(`--${name}=`));

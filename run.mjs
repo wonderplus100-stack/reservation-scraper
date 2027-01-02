@@ -38,12 +38,13 @@ import { getSourceReports, reportSource } from "./lib/sourceStatus.mjs";
 import * as evemado from "./scrapers/evemado.mjs";
 import * as googleForms from "./scrapers/googleForms.mjs";
 import * as jimoty from "./scrapers/jimoty.mjs";
+import * as juaParty from "./scrapers/juaParty.mjs";
 import * as kokuchpro from "./scrapers/kokuchpro.mjs";
 import * as peatix from "./scrapers/peatix.mjs";
 import * as tunagate from "./scrapers/tunagate.mjs";
 import * as wpBookings from "./scrapers/wpBookings.mjs";
 
-const SCRAPERS = { evemado, googleForms, jimoty, kokuchpro, peatix, tunagate, wpBookings };
+const SCRAPERS = { evemado, googleForms, jimoty, juaParty, kokuchpro, peatix, tunagate, wpBookings };
 
 // 1媒体あたりの上限時間。こくちーずPRO等がCI環境でハングし、
 // GitHub Actionsのジョブ上限を使い切って強制キャンセルされる事故が
@@ -420,7 +421,7 @@ async function main() {
   // Summaryはfinalの全件から再集計する(EventMasterの名称変更にも追従させる)。
   const summarySource = finalRaw
     .filter((row) => row.canonicalEventId)
-    .filter((row) => !(row.platform === "wpBookings" && /キャンセル/.test(String(row.bookingStatus || "")))) // 公式サイトのキャンセル行は、集計に数えない
+    .filter((row) => !(["wpBookings", "juaParty"].includes(row.platform) && /キャンセル/.test(String(row.bookingStatus || "")))) // 公式サイト・jua-party.comのキャンセル行は、集計に数えない
     .map((row) => ({
       ...row,
       canonicalEventName: eventMasterById.get(row.canonicalEventId)?.canonicalEventName || row.rawEventName,
